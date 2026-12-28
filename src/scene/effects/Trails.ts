@@ -9,7 +9,10 @@ export class Trails {
   private position: THREE.BufferAttribute;
   private next: THREE.BufferAttribute;
 
+  private hidden: Uint8Array;
+
   constructor(private count: number, private segments: number, private interval: number, initial: Float32Array, colour: (index: number) => THREE.Color) {
+    this.hidden = new Uint8Array(count);
     const points = segments + 1;
     this.history = new Float32Array(count * segments * 3);
     for (let i = 0; i < count; i++) for (let s = 0; s < segments; s++) this.history.set(initial.subarray(i * 3, i * 3 + 3), (i * segments + s) * 3);
@@ -67,8 +70,19 @@ export class Trails {
     this.mesh.renderOrder = 4;
   }
 
-  /** Pulls a craft's whole trail to one point, hiding it. */
-  collapse(i: number, p: THREE.Vector3): void {
+  /** Hides a craft's trail. Hidden trails cost nothing per frame. */
+  hide(i: number): void {
+    if (this.hidden[i]) return;
+    this.hidden[i] = 1;
+    const size = (this.segments + 1) * 6;
+    (this.position.array as Float32Array).fill(0, i * size, (i + 1) * size);
+    (this.next.array as Float32Array).fill(0, i * size, (i + 1) * size);
+  }
+
+  /** Brings a trail back, starting afresh from the craft's position. */
+  show(i: number, p: THREE.Vector3): void {
+    if (!this.hidden[i]) return;
+    this.hidden[i] = 0;
     for (let s = 0; s < this.segments; s++) p.toArray(this.history, (i * this.segments + s) * 3);
   }
 
@@ -80,6 +94,7 @@ export class Trails {
       this.sinceSample %= this.interval;
       this.head = (this.head + segments - 1) % segments;
       for (let i = 0; i < count; i++) {
+        if (this.hidden[i]) continue;
         const o = (i * segments + this.head) * 3;
         history[o] = heads[i * 3];
         history[o + 1] = heads[i * 3 + 1];
@@ -90,6 +105,7 @@ export class Trails {
     const nxt = this.next.array as Float32Array;
     const points = segments + 1;
     for (let i = 0; i < count; i++) {
+      if (this.hidden[i]) continue;
       let px = heads[i * 3];
       let py = heads[i * 3 + 1];
       let pz = heads[i * 3 + 2];

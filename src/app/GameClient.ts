@@ -67,7 +67,7 @@ export class GameClient {
     this.alpha = this.accumulator / FleetSim.STEP;
     // Damage changes constantly; the HUD only needs to follow a few times a second.
     this.sinceRefresh += seconds;
-    if (this.sinceRefresh > 0.25 && this.sim.battle === 'engaged') {
+    if (this.sinceRefresh > (this.sim.battle === 'engaged' ? 0.25 : 1)) {
       this.sinceRefresh = 0;
       this.changed();
     }

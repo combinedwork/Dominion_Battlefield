@@ -12,7 +12,7 @@ import type { Owner, ShipClass, Vec3 } from './system';
 import { updateWings } from './wings';
 
 export type * from './entities';
-export const FLEET_NAMES = ['First Fleet', 'Second Fleet', 'Third Fleet'];
+export const FLEET_NAMES = ['First Fleet', 'Second Fleet', 'Third Fleet', 'Fourth Fleet', 'Fifth Fleet', 'Sixth Fleet', 'Seventh Fleet'];
 
 /**
  * Deterministic, renderer-free fleet simulation. It advances in fixed steps and keeps the last two
@@ -119,10 +119,10 @@ export class FleetSim {
     return this.nextId++;
   }
 
-  addShip(shipClass: ShipClass, owner: Owner, name: string, slot: Vec3, group: number): ShipEntity {
+  addShip(shipClass: ShipClass, owner: Owner, name: string, slot: Vec3, group: number, station: number): ShipEntity {
     const def = SHIPS[shipClass];
     const ship = this.add<ShipEntity>({
-      kind: 'ship', name, shipClass, owner, group, radius: def.length / 2, slot, position: { x: 0, y: 0, z: 0 },
+      kind: 'ship', name, shipClass, owner, group, station, radius: def.length / 2, slot, position: { x: 0, y: 0, z: 0 },
       heading: 0, previousHeading: 0, speed: 0, hull: def.hull, shield: def.shield, order: { type: 'cruise' }, targetId: 0,
       // Staggered so a fleet does not fire in unison.
       weapons: def.weapons.map((w) => ({ cooldown: this.random() * w.cooldown, mount: 0 })),

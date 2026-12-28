@@ -3,7 +3,7 @@ import { spawnProjectile } from './combat';
 import { isActive } from './entities';
 import type { FleetEntity, WingEntity } from './entities';
 import type { FleetSim } from './FleetSim';
-import { FIGHTER, FIGHTERS_PER_WING } from './system';
+import { FIGHTER, FIGHTERS_PER_WING, JUMP } from './system';
 import type { Vec3 } from './system';
 import { distance } from './vector';
 
@@ -60,8 +60,8 @@ function fly(sim: FleetSim, w: WingEntity, dt: number): void {
   const d = distance(goal, w.centre);
   const reach = FIGHTER.speed * dt;
   const host = sim.entities.get(w.host);
-  // Fighters ride through warp with their host.
-  const carried = host?.kind === 'ship' && host.order.type === 'warp';
+  // Fighters ride through warp with their host, and jump back to it if left at another world.
+  const carried = (host?.kind === 'ship' && host.order.type === 'warp' && !target) || (!target && d > JUMP.minimum);
   if (d <= reach || dt === 0 || carried) Object.assign(w.centre, goal);
   else {
     w.centre.x += ((goal.x - w.centre.x) / d) * reach;

@@ -6,8 +6,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { GameClient } from '../app/GameClient';
 import { clamp } from '../core/math';
+import type { BodyType } from '../fleet/system';
 import type { FleetEntity, ShipEntity } from '../fleet/FleetSim';
-import { BODIES, STAR } from '../fleet/system';
+import { BODIES, STAR, THEATRES, nearestTheatre } from '../fleet/system';
 import { CombatView } from './CombatView';
 import { CameraRig } from './CameraRig';
 import { SelectionRings } from './effects/SelectionRings';
@@ -22,6 +23,8 @@ import { Sun } from './sky/Sun';
 
 const UNION_RING = new THREE.Color(0.36, 0.8, 1);
 const HOSTILE_RING = new THREE.Color(1, 0.3, 0.16);
+/** Colour of light reflected off each kind of world. */
+const BOUNCE: Record<BodyType, number> = { terran: 0x6fa8ff, moon: 0xb8bcc4, gas: 0xe0bd8c, volcanic: 0xff8250 };
 const MARKER_LIFE = 1.1;
 const SHADOW_EXTENT = 260;
 const SHADOW_SIZE = 2048;
@@ -187,15 +190,17 @@ export class SpaceRenderer {
     this.sunLight.position.copy(centre).addScaledVector(direction, 800);
     this.sunLight.shadow.autoUpdate = this.rig.distance < 1800;
 
-    // The fleet dims while Aurelia eclipses the star, and catches blue light from its day side.
-    const flagship = this.client.sim.flagship.position;
-    const p = new THREE.Vector3(flagship.x, flagship.y, flagship.z);
+    // Ships dim while the nearest world eclipses the star, and catch light reflected from its day side.
+    const { body } = nearestTheatre(target);
+    const centreOfWorld = new THREE.Vector3(body.position.x, body.position.y, body.position.z);
+    const p = target.clone().sub(centreOfWorld);
     const along = p.dot(direction);
     const miss = p.clone().addScaledVector(direction, -along).length();
-    const visible = along > 0 ? 1 : THREE.MathUtils.smoothstep(miss, BODIES[0].radius * 0.98, BODIES[0].radius * 1.06);
-    this.sunLight.intensity = 4.2 * visible;
-    this.bounce.position.set(0, 0, 0);
-    this.bounce.target.position.copy(p);
+    const open = along > 0 || p.length() < body.radius * 1.05;
+    this.sunLight.intensity = 4.2 * (open ? 1 : THREE.MathUtils.smoothstep(miss, body.radius * 0.98, body.radius * 1.06));
+    this.bounce.color.set(BOUNCE[body.type]);
+    this.bounce.position.copy(centreOfWorld);
+    this.bounce.target.position.copy(target);
     this.bounce.intensity = 0.15 + 0.75 * Math.max(0, p.normalize().dot(direction) * 0.5 + 0.5);
   }
 
@@ -212,7 +217,7 @@ export class SpaceRenderer {
     };
     const origin = new THREE.Vector3();
     for (const b of BODIES.slice(1)) ring(Math.hypot(b.position.x, b.position.z), b.position.y, origin);
-    ring(2350, 90, origin);
+    for (const { body, orbit } of THEATRES) ring(orbit, 90, new THREE.Vector3(body.position.x, body.position.y, body.position.z));
     this.scene.add(this.orbits);
   }
 
@@ -257,7 +262,7 @@ export class SpaceRenderer {
   private drawOrder(e: ShipEntity, from: THREE.Vector3): void {
     if (e.owner !== 'union') return;
     const o = e.order;
-    const target = o.type === 'attack' ? this.client.sim.entities.get(o.targetId)?.position : o.type === 'move' ? o.to : null;
+    const target = o.type === 'attack' ? this.client.sim.entities.get(o.targetId)?.position : o.type === 'move' || o.type === 'jump' ? o.to : null;
     if (!target) return;
     this.combat.line(from, new THREE.Vector3(target.x, target.y, target.z), FACTION_LIGHT[o.type === 'attack' ? 'ascendancy' : 'union'], 0.16);
   }

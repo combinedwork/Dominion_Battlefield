@@ -16,7 +16,10 @@ export type ShipOrder =
   | { type: 'hold' }
   | { type: 'move'; to: Vec3 }
   | { type: 'attack'; targetId: number }
-  | { type: 'warp'; to: Vec3; from: number; until: number };
+  /** Charging the jump drive; `then` is carried out on arrival. */
+  | { type: 'jump'; to: Vec3; departs: number; then: ShipOrder }
+  /** Between departure and arrival. Until `from` the ship is outside normal space; `run` is the visible approach. */
+  | { type: 'warp'; to: Vec3; from: number; until: number; run: number; then: ShipOrder };
 
 export interface ShipEntity extends EntityBase {
   kind: 'ship';
@@ -29,7 +32,9 @@ export interface ShipEntity extends EntityBase {
   shield: number;
   /** Index of the fleet or battlegroup it belongs to. */
   group: number;
-  /** Place in the cruising formation, relative to the flagship. */
+  /** Index into THEATRES of the world it patrols. */
+  station: number;
+  /** Place in the cruising formation, relative to its centre. */
   slot: Vec3;
   order: ShipOrder;
   /** Ship its guns are trained on, 0 for none. */
@@ -88,6 +93,7 @@ export interface FleetEvents {
   destroyed: { ship: ShipEntity };
   craftLost: { index: number; owner: Owner };
   warp: { ship: ShipEntity };
+  jump: { ship: ShipEntity; from: Vec3 };
   battle: { state: BattleState };
   reset: object;
 }

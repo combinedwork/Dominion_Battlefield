@@ -28,6 +28,19 @@ export const BODIES: BodyDef[] = [
   { name: 'Cinder', type: 'volcanic', description: 'Volcanic inner world', radius: 820, position: { x: 12500, y: 700, z: -9000 }, spin: 0.003 },
 ];
 
+/** Worlds that fleets are stationed at and fight over, with the radius of the patrol orbit. */
+export const THEATRES = [
+  { body: BODIES[0], orbit: 2350 },
+  { body: BODIES[2], orbit: 4700 },
+  { body: BODIES[3], orbit: 1750 },
+];
+
+/** The contested world closest to a point. */
+export function nearestTheatre(p: Vec3): (typeof THEATRES)[number] {
+  const d = (b: BodyDef): number => Math.hypot(p.x - b.position.x, p.y - b.position.y, p.z - b.position.z);
+  return THEATRES.reduce((a, b) => (d(b.body) < d(a.body) ? b : a));
+}
+
 export type Owner = 'union' | 'ascendancy';
 export type ShipClass = 'battleship' | 'carrier' | 'cruiser' | 'frigate' | 'dreadnought' | 'reaver' | 'raider';
 export type WeaponKind = 'lance' | 'laser' | 'plasma' | 'flak';
@@ -131,7 +144,9 @@ export const SHIPS: Record<ShipClass, ShipDef> = {
 export const FIGHTER = { hull: 58, speed: 80, range: 260, cooldown: 0.42, damage: 5 };
 /** Far from any enemy, ships under way engage a transit drive that multiplies their speed. */
 export const TRANSIT = { boost: 3, minimumTrip: 500, hostileRange: 820 };
+/** Trips longer than `minimum` are made by jump drive, after `charge` seconds of lining up. */
+export const JUMP = { minimum: 6000, charge: 4, speed: 7000, arrival: 2.2 };
 export const FIGHTERS_PER_WING = 8;
-export const UNION_WINGS = 60;
-export const HOSTILE_WINGS = 42;
+export const UNION_WINGS = 120;
+export const HOSTILE_WINGS = 96;
 export const STATION = { name: 'Highport Shipyard', role: 'Orbital construction dock', radius: 120 };

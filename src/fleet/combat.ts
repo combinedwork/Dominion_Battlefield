@@ -2,6 +2,7 @@ import { angleDelta } from '../core/math';
 import { isActive } from './entities';
 import type { Projectile, ShipEntity, WingEntity } from './entities';
 import type { FleetSim } from './FleetSim';
+import { engage } from './navigation';
 import { SHIPS } from './system';
 import type { Owner, Vec3, WeaponDef } from './system';
 import { distance, toLocal, toWorld } from './vector';
@@ -43,15 +44,16 @@ function chooseTarget(sim: FleetSim, s: ShipEntity): void {
     }
     // The player's ships pick up nearby hostiles after a kill but do not chase across the system.
     const next = sim.nearestShip(s.position, foe(s.owner), s.owner === 'union' ? 1000 : Infinity);
-    s.order = next ? { type: 'attack', targetId: next.id } : { type: 'hold' };
+    if (next) engage(sim, s, next);
+    else s.order = { type: 'hold' };
     s.targetId = next?.id ?? 0;
     return;
   }
-  if (s.owner === 'ascendancy') {
+  if (s.owner === 'ascendancy' && s.order.type !== 'jump') {
     // Heavy ships hunt capital ships; escorts take whatever is closest.
     const heavy = !SHIPS[s.shipClass].circles;
     const target = (heavy ? sim.nearestShip(s.position, 'union', Infinity, 40) : null) ?? sim.nearestShip(s.position, 'union');
-    if (target) s.order = { type: 'attack', targetId: target.id };
+    if (target) engage(sim, s, target);
     return;
   }
   const range = Math.max(...SHIPS[s.shipClass].weapons.map((w) => w.range));

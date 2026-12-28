@@ -97,7 +97,13 @@ export class CameraRig {
     this.pitch += (this.goal.pitch - this.pitch) * k;
     this.logDistance += (this.goal.logDistance - this.logDistance) * k;
     this.offset.lerp(this.offsetGoal, k);
+    const before = this.anchorPosition.clone();
     this.anchor(this.anchorPosition);
+    if (before.distanceTo(this.anchorPosition) > 600) {
+      // The followed ship jumped: fly after it rather than cutting.
+      this.offset.add(before).sub(this.anchorPosition);
+      this.rate = 2.2;
+    }
     this.target.copy(this.anchorPosition).add(this.offset);
 
     const cp = Math.cos(this.pitch);

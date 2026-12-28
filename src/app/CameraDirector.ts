@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ShipEntity } from '../fleet/FleetSim';
+import { THEATRES, nearestTheatre } from '../fleet/system';
 import type { Vec3 } from '../fleet/system';
 import { distance } from '../fleet/vector';
 import type { CameraRig } from '../scene/CameraRig';
@@ -8,18 +9,21 @@ import type { GameClient, ViewPreset } from './GameClient';
 
 /** Heading-relative camera poses, so presets look the same wherever the fleet is on its orbit. */
 const POSES: Record<ViewPreset, { yaw: number; pitch: number; distance: number }> = {
-  system: { yaw: 0.9, pitch: 0.52, distance: 30000 },
+  system: { yaw: 0.9, pitch: 0.52, distance: 38000 },
   battle: { yaw: 0, pitch: 0.62, distance: 5200 },
   fleet: { yaw: 0.62, pitch: 0.2, distance: 460 },
   flagship: { yaw: 0.5, pitch: 0.12, distance: 175 },
 };
+
+/** Ships in hyperspace count where they are heading, or the view would lurch into deep space. */
+const destination = (s: ShipEntity): Vec3 => (s.order.type === 'warp' ? s.order.to : s.position);
 
 /** Turns focus and preset requests into camera moves. */
 export class CameraDirector {
   constructor(private client: GameClient, private rig: CameraRig) {
     client.events.on('focus', ({ id }) => this.focus(id));
     client.sim.events.on('battle', ({ state }) => {
-      if (state === 'engaged') this.show('battle');
+      if (state === 'engaged') this.frameBattle(false);
       else if (state === 'calm') this.show('fleet');
     });
     client.events.on('view', ({ preset }) => this.show(preset));
@@ -37,7 +41,8 @@ export class CameraDirector {
   }
 
   private show(preset: ViewPreset): void {
-    if (preset === 'battle') return this.frameBattle();
+    if (preset === 'battle') return this.frameBattle(true);
+    this.world = -1;
     const { sim } = this.client;
     // Once the flagship is lost, the views move to the next surviving ship.
     const lead = sim.entities.has(sim.flagship.id) ? sim.flagship : sim.fleet('union')[0];
@@ -45,30 +50,31 @@ export class CameraDirector {
     this.rig.glide(this.pose(preset));
   }
 
-  /** Looks across the whole front from behind the union line. */
-  private frameBattle(): void {
+  /** Frames the fighting at one world. Asking again moves on to the next world with ships at it. */
+  private frameBattle(next: boolean): void {
     const { sim } = this.client;
-    // Arriving ships count where they are heading, or the view would lurch into deep space.
-    const place = (s: ShipEntity): Vec3 => (s.order.type === 'warp' ? s.order.to : s.position);
+    const at = (world: number): Vec3[] => sim.ships.map(destination).filter((p) => nearestTheatre(p) === THEATRES[world]);
+    const worlds = THEATRES.map((_, i) => i).filter((i) => at(i).length);
+    if (!worlds.length) return;
+    this.world = next ? (worlds.find((i) => i > this.world) ?? worlds[0]) : worlds[0];
+    const { world } = this;
+    const { body } = THEATRES[world];
     const centre = (out: THREE.Vector3): THREE.Vector3 => {
+      const all = at(world);
+      if (!all.length) return out;
       out.set(0, 0, 0);
-      let n = 0;
-      for (const s of sim.ships) {
-        const p = place(s);
-        out.x += p.x;
-        out.y += p.y;
-        out.z += p.z;
-        n++;
-      }
-      return n ? out.divideScalar(n) : out.copy(sim.planets[0].position as THREE.Vector3);
+      for (const p of all) out.add(p as THREE.Vector3);
+      return out.divideScalar(all.length);
     };
     const smooth = centre(new THREE.Vector3());
-    const now = new THREE.Vector3();
+    const now = smooth.clone();
     this.rig.follow((out) => out.copy(smooth.lerp(centre(now), 0.02)));
-    const spread = Math.max(900, ...sim.ships.map((s) => distance(place(s), smooth)));
-    // Camera sits on Aurelia's side of the line, a little off axis.
-    this.rig.glide({ yaw: Math.atan2(-smooth.x, -smooth.z) + 0.35, pitch: 0.55, distance: Math.min(7000, spread * 2.1) }, 1.6);
+    const spread = Math.max(900, ...at(world).map((p) => distance(p, smooth)));
+    // Camera sits on the planet's side of the line, a little off axis.
+    const yaw = Math.atan2(body.position.x - smooth.x, body.position.z - smooth.z) + 0.35;
+    this.rig.glide({ yaw, pitch: 0.55, distance: Math.min(7000, spread * 2.1) }, 1.6);
   }
+  private world = -1;
 
   private focus(id: number): void {
     const e = this.client.sim.entities.get(id);
@@ -84,6 +90,6 @@ export class CameraDirector {
 
   private track(id: number): void {
     const e = this.client.sim.entities.get(id)!;
-    this.rig.follow((out) => renderPosition(e, this.client.alpha, out));
+    this.rig.follow((out) => (e.kind === 'ship' && e.order.type === 'warp' ? out.copy(e.order.to as THREE.Vector3) : renderPosition(e, this.client.alpha, out)));
   }
 }

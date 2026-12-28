@@ -1,4 +1,5 @@
 import type { GameClient } from '../app/GameClient';
+import * as THREE from 'three';
 import { commands } from '../fleet/commands';
 import type { SpaceRenderer } from '../scene/SpaceRenderer';
 
@@ -108,6 +109,11 @@ export class InputController {
     }
     const own = client.selected().filter((e) => (e.kind === 'ship' || e.kind === 'wing') && e.owner === 'union');
     if (!own.length) return;
+    if (target?.kind === 'planet') {
+      const to = commands.visit(sim, client.selection, target);
+      if (to) view.mark(new THREE.Vector3(to.x, to.y, to.z), false);
+      return;
+    }
     const height = own.reduce((n, e) => n + e.position.y, 0) / own.length;
     const at = view.picker.groundPoint(x, y, height);
     if (commands.move(sim, client.selection, at)) view.mark(at, false);

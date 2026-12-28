@@ -17,6 +17,10 @@ export const FACTION_LIGHT: Record<Owner, THREE.Color> = {
 };
 /** Engine glow falls on hulls from a fixed pool of lights, so the shader never recompiles mid-battle. */
 const ENGINE_LIGHTS = 4;
+/** Beyond this, fighters are smaller than a pixel. With battles worlds apart, only the one in view costs anything. */
+const FIGHTER_RANGE = 6500;
+/** Radius over distance below which a ship is only a few pixels and its map marker takes over. */
+const SHIP_CUTOFF = 0.0016;
 
 export interface ShipView {
   entity: ShipEntity;
@@ -26,6 +30,7 @@ export interface ShipView {
 interface Squadrons {
   owner: Owner;
   first: number;
+  count: number;
   hull: THREE.InstancedMesh;
   glow: THREE.InstancedMesh;
 }
@@ -41,7 +46,7 @@ export class FleetView {
   private glowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
   private models = new Map<ShipClass, ShipModel>();
   private stationRing: THREE.Object3D;
-  private engines = new EngineEffects(260);
+  private engines = new EngineEffects(700);
   private lights: THREE.PointLight[] = [];
   private squadrons: Squadrons[];
   private trails: Trails;
@@ -103,7 +108,9 @@ export class FleetView {
       r.x += (-climb * 0.35 + failing * 0.12 - r.x) * ease;
       r.z += (-steer * 0.16 + failing * 0.3 * (entity.id % 2 ? 1 : -1) + Math.sin(time * 0.16 + entity.id) * 0.008 - r.z) * ease;
       // Ships queued for warp are not in the system yet.
-      object.visible = !(entity.order.type === 'warp' && this.sim.time < entity.order.from);
+      const arriving = entity.order.type === 'warp';
+      object.visible = !(entity.order.type === 'warp' && this.sim.time < entity.order.from)
+        && (arriving || entity.radius > SHIP_CUTOFF * object.position.distanceTo(eye));
       object.updateMatrixWorld();
       if (!object.visible || entity.dyingUntil) continue;
       const flicker = 0.92 + hash2(Math.floor(time * 20), entity.id) * 0.1;
@@ -113,7 +120,7 @@ export class FleetView {
     this.engines.end();
     this.placeLights(eye);
     this.stationRing.rotation.y = time * 0.022;
-    this.updateFighters(dt, alpha);
+    this.updateFighters(dt, alpha, eye);
   }
 
   /** Creates views for ships that joined the simulation and drops those that left. */
@@ -167,32 +174,32 @@ export class FleetView {
     const glow = new THREE.InstancedMesh(model.glow, this.glowMaterial, count);
     hull.frustumCulled = glow.frustumCulled = false;
     this.group.add(hull, glow);
-    return { owner, first, hull, glow };
+    return { owner, first, count, hull, glow };
   }
 
-  private updateFighters(dt: number, alpha: number): void {
+  private updateFighters(dt: number, alpha: number, eye: THREE.Vector3): void {
     const { craft, craftPrevious, craftAlive } = this.sim;
     const p = new THREE.Vector3();
     const f = new THREE.Vector3();
     const up = new THREE.Vector3();
     const right = new THREE.Vector3();
     const m = new THREE.Matrix4();
-    const gone = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const squad of this.squadrons) {
-      for (let n = 0; n < squad.hull.count; n++) {
+      // Only craft worth drawing are packed into the batch.
+      let drawn = 0;
+      for (let n = 0; n < squad.count; n++) {
         const i = squad.first + n;
         const k = i * 3;
         f.set(craft[k] - craftPrevious[k], craft[k + 1] - craftPrevious[k + 1], craft[k + 2] - craftPrevious[k + 2]);
         const stride = f.length();
+        p.fromArray(craft, k);
         // A jump means the craft just spawned or came out of warp; do not smear a trail across it.
         const jumped = stride > 25;
-        if (!craftAlive[i] || jumped) {
-          squad.hull.setMatrixAt(n, gone);
-          squad.glow.setMatrixAt(n, gone);
-          p.fromArray(craft, k).toArray(this.exhaust, k);
-          this.trails.collapse(i, p);
+        if (!craftAlive[i] || jumped || p.distanceToSquared(eye) > FIGHTER_RANGE ** 2) {
+          this.trails.hide(i);
           continue;
         }
+        this.trails.show(i, p);
         p.fromArray(craftPrevious, k).addScaledVector(f, alpha);
         if (stride > 1e-4) f.divideScalar(stride);
         else f.set(0, 0, 1);
@@ -204,10 +211,11 @@ export class FleetView {
         up.crossVectors(f, right).applyAxisAngle(f, this.bank[i]);
         right.crossVectors(up, f);
         m.makeBasis(right, up, f).setPosition(p);
-        squad.hull.setMatrixAt(n, m);
-        squad.glow.setMatrixAt(n, m);
+        squad.hull.setMatrixAt(drawn, m);
+        squad.glow.setMatrixAt(drawn++, m);
         p.addScaledVector(f, -1.6).toArray(this.exhaust, k);
       }
+      squad.hull.count = squad.glow.count = drawn;
       squad.hull.instanceMatrix.needsUpdate = true;
       squad.glow.instanceMatrix.needsUpdate = true;
     }

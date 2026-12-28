@@ -23,6 +23,9 @@ const SPARK = new THREE.Color(1, 0.66, 0.3);
 const BEAMS: Partial<Record<WeaponKind, { width: number; life: number }>> = { lance: { width: 4.6, life: 0.85 }, laser: { width: 1.7, life: 0.45 } };
 const BOLTS = { plasma: { width: 2.1, length: 24 }, flak: { width: 0.5, length: 11 }, pulse: { width: 0.4, length: 9 } };
 const FLASHES = 3;
+/** Sparks, tracers and fires beyond this are too small to see. Explosions still show. */
+const DETAIL_RANGE = 8000;
+const DEPARTURE = 0.7;
 
 interface Beam {
   source: ShipEntity;
@@ -39,11 +42,12 @@ export class CombatView {
   readonly group = new THREE.Group();
   /** Camera shake requested by nearby blasts, decaying to zero. */
   shake = 0;
-  private particles = new Particles(7000);
-  private streaks = new Streaks(1400);
+  private particles = new Particles(9000);
+  private streaks = new Streaks(2400);
   private wrecks: Wrecks;
   private shields = new Map<number, Shield>();
   private beams: Beam[] = [];
+  private departures: { from: THREE.Vector3; direction: THREE.Vector3; born: number; ship: ShipEntity }[] = [];
   private flashes: { light: THREE.PointLight; power: number }[] = [];
   private nextFlash = 0;
   private burn = 0;
@@ -63,6 +67,7 @@ export class CombatView {
     sim.events.on('impact', (e) => this.impact(e.target, e.local, e.shielded, e.damage));
     sim.events.on('craftLost', ({ index }) => {
       const p = new THREE.Vector3().fromArray(sim.craft, index * 3);
+      if (!this.near(p)) return;
       this.particles.emit(p, { kind: Puff.Flash, life: 0.25, from: 7, to: 12, colour: FIRE });
       for (let i = 0; i < 3; i++) this.particles.emit(p, { kind: Puff.Fire, life: 0.6 + Math.random() * 0.5, from: 1, to: 5 + Math.random() * 3, colour: FIRE, velocity: scatter(6) });
       for (let i = 0; i < 6; i++) this.particles.emit(p, { kind: Puff.Spark, life: 0.8 + Math.random() * 0.6, from: 0.35, to: 0.1, colour: SPARK, velocity: scatter(40) });
@@ -74,7 +79,18 @@ export class CombatView {
       this.particles.emit(p, { kind: Puff.Flash, life: 0.8, from: ship.radius * 1.2, to: ship.radius * 3, colour });
       this.particles.emit(p, { kind: Puff.Ring, life: 1.1, from: ship.radius * 0.3, to: ship.radius * 3, colour });
     });
+    sim.events.on('jump', ({ ship, from }) => {
+      const p = vec(from);
+      const colour = WEAPON_LIGHT[ship.owner].lance;
+      this.particles.emit(p, { kind: Puff.Flash, life: 0.7, from: ship.radius * 1.5, to: ship.radius * 3, colour });
+      this.particles.emit(p, { kind: Puff.Ring, life: 1, from: ship.radius * 0.3, to: ship.radius * 2.6, colour });
+      this.departures.push({ from: p, direction: new THREE.Vector3(Math.sin(ship.heading), 0, Math.cos(ship.heading)), born: this.time, ship });
+    });
     sim.events.on('reset', () => this.clear());
+  }
+
+  private near(p: Vec3): boolean {
+    return this.lastEye.distanceToSquared(p as THREE.Vector3) < DETAIL_RANGE ** 2;
   }
 
   private get time(): number {
@@ -82,6 +98,7 @@ export class CombatView {
   }
 
   update(dt: number, alpha: number, eye: THREE.Vector3): void {
+    this.lastEye.copy(eye);
     this.shake *= Math.exp(-dt * 2.2);
     this.burnDamagedShips(dt);
     this.streaks.begin();
@@ -101,7 +118,6 @@ export class CombatView {
       f.power *= Math.exp(-dt * 3.2);
       f.light.intensity = f.power < 10 ? 0 : f.power;
     }
-    this.lastEye.copy(eye);
   }
   private lastEye = new THREE.Vector3();
 
@@ -122,6 +138,7 @@ export class CombatView {
 
   clear(): void {
     this.beams = [];
+    this.departures = [];
     this.wrecks.clear();
     this.particles.clear();
     for (const s of this.shields.values()) s.dispose();
@@ -130,7 +147,7 @@ export class CombatView {
 
   private impact(target: ShipEntity, local: Vec3, shielded: boolean, damage: number): void {
     const view = this.fleet.ships.get(target.id);
-    if (!view) return;
+    if (!view || !this.near(target.position)) return;
     if (shielded) {
       let shield = this.shields.get(target.id);
       if (!shield) {
@@ -159,6 +176,7 @@ export class CombatView {
     if (this.burn < 0.07) return;
     this.burn = 0;
     for (const { entity, object } of this.fleet.ships.values()) {
+      if (!this.near(entity.position)) continue;
       const def = SHIPS[entity.shipClass];
       const damage = 1 - entity.hull / def.hull;
       const dying = entity.dyingUntil > 0;
@@ -220,6 +238,7 @@ export class CombatView {
     const head = new THREE.Vector3();
     const tail = new THREE.Vector3();
     for (const p of this.sim.projectiles) {
+      if (!this.near(p.position)) continue;
       const spec = BOLTS[p.kind];
       head.set(
         p.previous.x + (p.position.x - p.previous.x) * alpha,
@@ -259,6 +278,15 @@ export class CombatView {
 
   private drawWarps(): void {
     const tail = new THREE.Vector3();
+    const head = new THREE.Vector3();
+    this.departures = this.departures.filter((d) => {
+      const age = (this.time - d.born) / DEPARTURE;
+      if (age >= 1) return false;
+      head.copy(d.from).addScaledVector(d.direction, 200 + 5000 * age * age);
+      tail.copy(d.from).addScaledVector(d.direction, 3800 * age * age * age);
+      this.streaks.add(tail, head, d.ship.radius * 0.3 * (1 - age), WEAPON_LIGHT[d.ship.owner].lance, 2 * (1 - age), true);
+      return true;
+    });
     for (const { entity, object } of this.fleet.ships.values()) {
       if (entity.order.type !== 'warp' || !object.visible) continue;
       tail.set(0, 0, -1).applyQuaternion(object.quaternion).multiplyScalar(1600).add(object.position);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FleetSim } from '../src/fleet/FleetSim';
 import { damageShip } from '../src/fleet/combat';
 import { commands } from '../src/fleet/commands';
-import { BODIES } from '../src/fleet/system';
+import { BODIES, THEATRES } from '../src/fleet/system';
 import { distance } from '../src/fleet/vector';
 
 const advance = (sim: FleetSim, seconds: number): void => {
@@ -36,17 +36,23 @@ describe('fleet simulation', () => {
     expect(Math.cos(Math.atan2(dx, dz) - ship.heading)).toBeCloseTo(1, 3);
   });
 
-  it('never flies anything through a planet, over a full fleet orbit', () => {
+  it('never flies anything through a planet, all the way round every patrol orbit', () => {
     const sim = new FleetSim();
-    for (let t = 0; t < 60000; t++) {
-      sim.step();
-      if (t % 200) continue;
-      for (const b of BODIES) {
-        for (let i = 0; i < sim.fighters('union'); i++) {
-          const d = Math.hypot(sim.craft[i * 3] - b.position.x, sim.craft[i * 3 + 1] - b.position.y, sim.craft[i * 3 + 2] - b.position.z);
-          if (d <= b.radius * 1.03) throw new Error(`craft ${i} inside ${b.name}`);
+    const lap = (2 * Math.PI * Math.max(...THEATRES.map((t) => t.orbit))) / 5;
+    const slices = 40;
+    for (let slice = 0; slice < slices; slice++) {
+      // Fleets hold a fixed course, so skip along it and let the fighters weave a full circuit at each stop.
+      sim.time += lap / slices;
+      for (let t = 0; t < 500; t++) {
+        sim.step();
+        if (t % 20) continue;
+        for (const b of BODIES) {
+          for (let i = 0; i < sim.fighters('union'); i++) {
+            const d = Math.hypot(sim.craft[i * 3] - b.position.x, sim.craft[i * 3 + 1] - b.position.y, sim.craft[i * 3 + 2] - b.position.z);
+            if (d <= b.radius * 1.03) throw new Error(`craft ${i} inside ${b.name}`);
+          }
+          for (const s of sim.ships) if (distance(s.position, b.position) <= b.radius * 1.1 + s.radius) throw new Error(`${s.name} at ${b.name}`);
         }
-        for (const s of sim.ships) expect(distance(s.position, b.position)).toBeGreaterThan(b.radius * 1.1 + s.radius);
       }
     }
   }, 30_000);
@@ -76,6 +82,20 @@ describe('orders', () => {
     }
     expect(closest).toBeGreaterThan(BODIES[0].radius * 1.15);
     expect(distance(scout.position, to)).toBeLessThan(60);
+  });
+
+  it('jumps a fleet to another world in seconds, fighters included', () => {
+    const sim = new FleetSim();
+    const cinder = sim.planets.find((p) => p.name === 'Cinder')!;
+    const fleet = sim.ships.filter((s) => s.group === 0);
+    commands.visit(sim, fleet.map((s) => s.id), cinder);
+    advance(sim, 45);
+    for (const s of fleet) {
+      expect(s.order.type).toBe('hold');
+      expect(distance(s.position, cinder.position)).toBeLessThan(3000);
+      expect(distance(s.position, cinder.position)).toBeGreaterThan(cinder.radius * 1.15);
+    }
+    for (const w of sim.wings) if (fleet.some((s) => s.id === w.host)) expect(distance(w.position, cinder.position)).toBeLessThan(3500);
   });
 
   it('ignores orders to hostile ships and attacks on friends', () => {
@@ -117,7 +137,7 @@ describe('battle', () => {
     const sim = new FleetSim();
     const t = fight(sim, () => {
       // Each fleet gangs up on the weakest hostile within its reach.
-      for (const group of [0, 1, 2]) {
+      for (const group of [0, 1, 2, 3, 4, 5, 6]) {
         const mine = sim.fleet('union').filter((s) => s.group === group);
         if (!mine.length) continue;
         const near = sim.nearestShip(mine[0].position, 'ascendancy');
@@ -130,8 +150,8 @@ describe('battle', () => {
     });
     expect(sim.battle).toBe('victory');
     expect(t).toBeGreaterThan(60);
-    expect(t).toBeLessThan(420);
-    expect(sim.fleet('union').length).toBeLessThan(23);
+    expect(t).toBeLessThan(600);
+    expect(sim.fleet('union').length).toBeLessThan(51);
   });
 
   it('is costly if left without orders', () => {
@@ -140,14 +160,14 @@ describe('battle', () => {
     expect(sim.battle).not.toBe('engaged');
   });
 
-  it('spans a front thousands of units wide', () => {
+  it('spans the whole star system', () => {
     const sim = new FleetSim();
     sim.startBattle();
     advance(sim, 8);
     const all = [...sim.fleet('union'), ...sim.fleet('ascendancy')];
-    expect(all.length).toBeGreaterThan(40);
+    expect(all.length).toBeGreaterThan(95);
     const widest = Math.max(...all.flatMap((a) => all.map((b) => distance(a.position, b.position))));
-    expect(widest).toBeGreaterThan(4000);
+    expect(widest).toBeGreaterThan(20000);
   });
 
   it('stays deterministic and keeps all state finite', () => {
@@ -171,8 +191,8 @@ describe('battle', () => {
     advance(sim, 60);
     sim.reset();
     expect(sim.battle).toBe('calm');
-    expect(sim.ships).toHaveLength(23);
-    expect(sim.fighters('union')).toBe(480);
+    expect(sim.ships).toHaveLength(51);
+    expect(sim.fighters('union')).toBe(960);
     expect(sim.fighters('ascendancy')).toBe(0);
     expect(sim.ships.every((s) => s.order.type === 'cruise')).toBe(true);
   });

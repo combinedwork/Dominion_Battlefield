@@ -1,10 +1,10 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import type { GameClient, Quality, ViewPreset } from '../app/GameClient';
 import { isActive } from '../fleet/entities';
 import { FLEET_NAMES } from '../fleet/FleetSim';
 import type { FleetEntity, ShipEntity } from '../fleet/FleetSim';
-import { FIGHTERS_PER_WING, SHIPS, STATION, SYSTEM_NAME } from '../fleet/system';
+import { FIGHTERS_PER_WING, SHIPS, STATION, SYSTEM_NAME, THEATRES, nearestTheatre } from '../fleet/system';
 import type { Owner, ShipClass } from '../fleet/system';
 
 export function App({ client }: { client: GameClient }) {
@@ -52,7 +52,7 @@ function Labels({ client }: { client: GameClient }) {
         const named = active || (e.kind === 'planet' ? cameraDistance > 2500 && s.size < 260
           : e.kind === 'station' ? cameraDistance > 500 && cameraDistance < 7000
           : capital && cameraDistance > 700 && cameraDistance < (fighting ? 1300 : 2600));
-        const far = e.kind === 'ship' && !named && s.size < 14;
+        const far = e.kind === 'ship' && !named && s.size < 14 && (capital || cameraDistance < 9000);
         const bars = e.kind === 'ship' && !far && (active || (fighting && s.size > 7));
         const show = s.visible && (named || bars || far);
         el.style.opacity = show ? '1' : '0';
@@ -83,6 +83,7 @@ function Labels({ client }: { client: GameClient }) {
           }}
         >
           <span>{e.name}</span>
+          {e.kind === 'planet' && <Garrison client={client} world={e.name} />}
           {e.kind === 'ship' && <><i className="s" /><i className="h" /></>}
         </div>
       ))}
@@ -130,8 +131,10 @@ function Force({ client, owner, name }: { client: GameClient; owner: Owner; name
   );
 }
 
+/** Every fleet with its whereabouts and condition; the last one picked is opened out ship by ship. */
 function Roster({ client }: { client: GameClient }) {
-  const ships = client.sim.fleet('union');
+  const [open, setOpen] = useState(0);
+  const ships = client.sim.ships.filter((s) => s.owner === 'union' && !s.dyingUntil);
   const pick = (list: ShipEntity[]) => (e: { shiftKey: boolean }): void => client.select(list.map((s) => s.id), e.shiftKey);
   return (
     <nav className="panel roster" aria-label="Fleets">
@@ -141,11 +144,22 @@ function Roster({ client }: { client: GameClient }) {
         const escorts = fleet.filter((s) => s.radius < 40);
         return (
           <section key={name}>
-            <button className="fleet" onClick={pick(fleet)} onDoubleClick={() => client.events.emit('focus', { id: fleet[0].id })}>
+            <button
+              className="fleet"
+              aria-expanded={open === group}
+              aria-pressed={fleet.every((s) => client.selection.has(s.id))}
+              title="Double-click to focus"
+              onClick={(e) => {
+                pick(fleet)(e);
+                setOpen(group);
+              }}
+              onDoubleClick={() => client.events.emit('focus', { id: fleet[0].id })}
+            >
               <b>{name}</b>
-              <span>{fleet.length} ships</span>
+              <span>{fleet.length} {fleet.length > 1 ? 'ships' : 'ship'}, {whereabouts(fleet[0])}</span>
+              <Condition ships={fleet} />
             </button>
-            {fleet.filter((s) => s.radius > 40).map((s) => (
+            {open === group && fleet.filter((s) => s.radius > 40).map((s) => (
               <button
                 key={s.id}
                 className="ship"
@@ -161,7 +175,7 @@ function Roster({ client }: { client: GameClient }) {
                 <Condition ships={[s]} />
               </button>
             ))}
-            {escorts.length > 0 && (
+            {open === group && escorts.length > 0 && (
               <button className="ship" aria-pressed={escorts.every((s) => client.selection.has(s.id))} onClick={pick(escorts)}>
                 <Silhouette kind="frigate" />
                 <span>{escorts.length} {escorts.length > 1 ? 'frigates' : 'frigate'}</span>
@@ -173,6 +187,19 @@ function Roster({ client }: { client: GameClient }) {
       })}
     </nav>
   );
+}
+
+function whereabouts(s: ShipEntity): string {
+  if (s.order.type === 'jump' || s.order.type === 'warp') return `jumping to ${nearestTheatre(s.order.to).body.name}`;
+  return nearestTheatre(s.position).body.name;
+}
+
+/** Ships of each side at a world, for the system map. */
+function Garrison({ client, world }: { client: GameClient; world: string }) {
+  const count = (owner: Owner): number => client.sim.fleet(owner).filter((s) => nearestTheatre(s.position).body.name === world).length;
+  if (!THEATRES.some((t) => t.body.name === world)) return null;
+  const hostile = count('ascendancy');
+  return <em><b className="ours">{count('union')}</b>{hostile > 0 && <> against <b className="theirs">{hostile}</b></>} ships</em>;
 }
 
 /** Two thin bars: shields over hull. */
@@ -266,7 +293,7 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   );
 }
 
-const PRESETS: [ViewPreset, string, string][] = [['system', 'System', '1'], ['fleet', 'Fleet', '2'], ['flagship', 'Flagship', '3'], ['battle', 'Battlefield', '4']];
+const PRESETS: [ViewPreset, string, string][] = [['system', 'System', '1'], ['fleet', 'Fleet', '2'], ['flagship', 'Flagship', '3'], ['battle', 'Next battle', '4']];
 
 function Views({ client }: { client: GameClient }) {
   return (
@@ -286,7 +313,7 @@ function Views({ client }: { client: GameClient }) {
           </select>
         </label>
       </div>
-      <p className="hint">Right-click to move or attack. G selects every ship, X holds position. Scroll to zoom, right-drag to rotate, WASD to pan.</p>
+      <p className="hint">Right-click to move or attack, or on another planet to jump there. Press 4 again for the next battle.</p>
     </aside>
   );
 }
