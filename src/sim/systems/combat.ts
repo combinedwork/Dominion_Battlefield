@@ -11,6 +11,11 @@ const EAGER = 5;
 
 const chaseRange = (u: Unit, weapon: WeaponDef): number => Math.min(u.def.sight, weapon.range + EAGER);
 
+const airborne = (e: Entity): boolean => e.type === 'unit' && !!e.def.air && !e.landed;
+
+/** Whether a weapon can be aimed at something where it is now. Aircraft on their pads count as ground targets. */
+export const canHit = (weapon: WeaponDef, e: Entity): boolean => weapon.aims === 'both' || (weapon.aims === 'air') === airborne(e);
+
 export function updateCombat(world: World, dt: number): void {
   for (const e of [...world.entities.values()]) {
     const weapon = e.def.weapon;
@@ -18,7 +23,8 @@ export function updateCombat(world: World, dt: number): void {
       if (e.type === 'unit') e.aim = e.heading;
       continue;
     }
-    if (e.type === 'building' && e.progress < 1) continue;
+    if (e.type === 'unit' && e.def.heals) heal(world, e, dt);
+    if (e.type === 'unit' ? e.def.air : e.progress < 1) continue;
     e.cooldown = Math.max(0, e.cooldown - dt);
     const target = e.type === 'unit' ? unitTarget(world, e, weapon, dt) : autoTarget(world, e, weapon.range);
     aimAndFire(world, e, weapon, target, dt);
@@ -32,7 +38,7 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
   let best: Entity | null = null;
   let bestScore = Infinity;
   for (const o of world.entities.values()) {
-    if (o.owner === e.owner) continue;
+    if (o.owner === e.owner || (e.def.weapon && !canHit(e.def.weapon, o))) continue;
     const d = distanceTo(e.x, e.y, o);
     if (d > range) continue;
     // Shoot things that shoot back before harmless structures.
@@ -46,9 +52,9 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
 }
 
 /** Keeps the current target while it stays in range, otherwise finds a new one. */
-function autoTarget(world: World, e: Entity, range: number): Entity | null {
+export function autoTarget(world: World, e: Entity, range: number): Entity | null {
   const current = world.entities.get(e.targetId);
-  const valid = current && distanceTo(e.x, e.y, current) <= range && world.vision[e.owner].sees(current) ? current : null;
+  const valid = current && distanceTo(e.x, e.y, current) <= range && world.vision[e.owner].sees(current) && canHit(e.def.weapon!, current) ? current : null;
   // Structures are only a fallback target: keep looking for armed hostiles meanwhile.
   if (valid?.def.weapon) return valid;
   // Looking around costs the most in a big battle, so units take turns at it.
@@ -68,6 +74,12 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
       // Lost in the fog: go and look where it was.
       u.order = { type: 'attackMove', x: target.x, y: target.y };
       world.setPath(u, target);
+      return null;
+    }
+    // It took off or landed, and this weapon can no longer be aimed at it.
+    if (!canHit(weapon, target)) {
+      u.order = { type: 'idle' };
+      u.path = [];
       return null;
     }
     pursue(world, u, target, weapon, dt);
@@ -129,20 +141,42 @@ function aimAndFire(world: World, e: Entity, weapon: WeaponDef, target: Entity |
   e.aim = turnTowards(e.aim, want, TURRET_TURN * dt);
   if (e.cooldown > 0 || Math.abs(angleDelta(e.aim, want)) > 0.12) return;
   if (distanceTo(e.x, e.y, target) > weapon.range || !world.vision[e.owner].sees(target)) return;
+  fire(world, e, weapon, target);
+}
+
+export function fire(world: World, e: Entity, weapon: WeaponDef, target: Entity): void {
+  const want = Math.atan2(target.y - e.y, target.x - e.x);
   e.cooldown = weapon.cooldown;
   const x = e.x + Math.cos(want) * 0.55;
   const y = e.y + Math.sin(want) * 0.55;
   const projectile = world.addProjectile({
     x, y, fromX: x, fromY: y, prevX: x, prevY: y, tx: target.x, ty: target.y, targetId: target.id, sourceId: e.id,
     owner: e.owner, damage: weapon.damage, speed: weapon.projectileSpeed, style: weapon.style, splash: weapon.splash ?? 0,
+    high: airborne(target),
   });
   world.events.emit('shot', { projectile, source: e });
 }
 
+/** Medics treat whoever nearby is hurt the most, one squad at a time. */
+function heal(world: World, medic: Unit, dt: number): void {
+  const { rate, range } = medic.def.heals!;
+  const near = (e?: Entity): e is Unit => e?.type === 'unit' && e.owner === medic.owner && e.def.armour === 'soft' && e.hp < e.maxHp && distanceTo(medic.x, medic.y, e) <= range;
+  let patient = world.entities.get(medic.patient);
+  if (!near(patient) || (world.tick + medic.id) % 15 === 0) {
+    patient = undefined;
+    for (const e of world.entities.values()) if (near(e) && (!patient || e.hp / e.maxHp < patient.hp / patient.maxHp)) patient = e;
+  }
+  medic.patient = patient?.id ?? 0;
+  if (patient) patient.hp = Math.min(patient.maxHp, patient.hp + rate * dt);
+}
+
+/** Lands where it was aimed, whatever the target does. */
+const lobbed = (p: Projectile): boolean => p.style === 'arc' || p.style === 'bomb';
+
 function updateProjectiles(world: World, dt: number): void {
   world.projectiles = world.projectiles.filter((p) => {
     const target = world.entities.get(p.targetId);
-    if (target && p.style !== 'arc') {
+    if (target && !lobbed(p)) {
       p.tx = target.x;
       p.ty = target.y;
     }
@@ -153,7 +187,7 @@ function updateProjectiles(world: World, dt: number): void {
     const dist = Math.hypot(dx, dy);
     const step = p.speed * dt;
     // Shots burst on a structure's outer wall rather than at its centre.
-    const hitWall = p.style !== 'arc' && target?.type === 'building' && distanceTo(p.x, p.y, target) <= step;
+    const hitWall = !lobbed(p) && target?.type === 'building' && distanceTo(p.x, p.y, target) <= step;
     if (dist > step && !hitWall) {
       p.x += (dx / dist) * step;
       p.y += (dy / dist) * step;
@@ -163,7 +197,7 @@ function updateProjectiles(world: World, dt: number): void {
       p.x = p.tx;
       p.y = p.ty;
     }
-    world.events.emit('impact', { x: p.x, y: p.y, style: p.style, splash: p.splash, owner: p.owner });
+    world.events.emit('impact', { targetId: p.targetId, x: p.x, y: p.y, style: p.style, splash: p.splash, owner: p.owner });
     if (p.splash) burst(world, p);
     else if (target) applyDamage(world, target, p.damage * VERSUS[p.style][target.def.armour], p.sourceId);
     return false;
@@ -173,7 +207,7 @@ function updateProjectiles(world: World, dt: number): void {
 /** Hurts every hostile in the burst, less towards its rim. */
 function burst(world: World, p: Projectile): void {
   for (const e of [...world.entities.values()]) {
-    if (e.owner === p.owner) continue;
+    if (e.owner === p.owner || airborne(e) !== p.high) continue;
     const d = distanceTo(p.x, p.y, e);
     if (d < p.splash) applyDamage(world, e, p.damage * VERSUS[p.style][e.def.armour] * (1 - 0.6 * (d / p.splash)), p.sourceId);
   }
@@ -190,8 +224,8 @@ export function applyDamage(world: World, target: Entity, damage: number, attack
     return;
   }
   // Idle combat units answer fire from beyond their own range.
-  if (target.type === 'unit' && target.def.weapon && (target.order.type === 'idle' || target.order.type === 'guard') && !target.targetId) {
+  if (target.type === 'unit' && target.def.weapon && !target.def.air && (target.order.type === 'idle' || target.order.type === 'guard') && !target.targetId) {
     const attacker = world.entities.get(attackerId);
-    if (attacker) target.order = { type: 'attack', targetId: attacker.id };
+    if (attacker && canHit(target.def.weapon, attacker)) target.order = { type: 'attack', targetId: attacker.id };
   }
 }

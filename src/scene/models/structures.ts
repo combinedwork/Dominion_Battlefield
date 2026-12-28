@@ -138,6 +138,117 @@ function tower(kind: 'turret' | 'sentinel', c: Livery): Design {
   };
 }
 
+/** Runway pads in a row, a hangar behind them and a control tower at the end. */
+function airfield(kind: 'airfield' | 'aerie', c: Livery): Design {
+  const { b, w, d } = base(kind, c);
+  b.box(0, 0.95, d * 0.16, w * 0.97, 0.25, d * 0.62, 0x3b4146);
+  for (let i = 0; i < 4; i++) {
+    // Matches where the simulation parks them.
+    const x = (0.85 + i * 1.1 - 2.5) * TILE;
+    b.add(new THREE.RingGeometry(3.2, 3.6, 28).rotateX(-Math.PI / 2), new THREE.Matrix4().makeTranslation(x, 1.12, d * 0.16), c.mark);
+    b.strip(x, 1.1, d * 0.16 + 6.6, 0.3, 0.08, 4, c.glow, 2.4);
+    for (const s of [-1, 1]) b.strip(x + s * 4, 1.15, d * 0.16 + 8.4, 0.35, 0.25, 0.35, c.glow, 3);
+  }
+  const z = -d * 0.32;
+  if (kind === 'airfield') {
+    b.add(new THREE.CylinderGeometry(5, 5, w * 0.62, 20, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.Matrix4().makeTranslation(-5, 0.7, z), c.light);
+    for (let i = 0; i < 5; i++) b.add(new THREE.TorusGeometry(5.1, 0.3, 5, 18, Math.PI).rotateY(Math.PI / 2), new THREE.Matrix4().makeTranslation(-16 + i * 5.5, 0.7, z), i % 2 ? c.mark : c.dark);
+    b.tube(14.5, 6.5, z, 2.4, 1.9, 12, c.hull, true, 10);
+    b.tube(14.5, 13.6, z, 2.6, 3.5, 2.6, 0x10161d, true, 10);
+    b.addGlow(new THREE.CylinderGeometry(3.42, 2.9, 1.2, 10, 1, true), new THREE.Matrix4().makeTranslation(14.5, 13.8, z), c.glow, 1.3);
+    b.tube(14.5, 15.3, z, 3.7, 3.3, 0.8, c.light, true, 10);
+    b.antenna(14.5, 15.6, z, 5, c.dark);
+  } else {
+    block(b, -3, z, w * 0.72, 9, 0.7, 8, c.hull, c.dark, 34, 0.6);
+    for (let i = 0; i < 5; i++) b.box(-15 + i * 6, 9.5, z, 1.2, 5, 6, c.mark, 0.4);
+    b.tube(15, 8.5, z, 3, 1.2, 16, c.light, true, 5);
+    b.addGlow(new THREE.CylinderGeometry(1.6, 2, 2, 5), new THREE.Matrix4().makeTranslation(15, 13, z), c.glow, 3);
+  }
+  return still(b, 17);
+}
+
+/** Anti-aircraft gun: four thin barrels pointing at the sky. */
+function skyTower(kind: 'flak' | 'spire', c: Livery): Design {
+  const { b } = base(kind, c);
+  const tall = kind === 'spire';
+  b.tube(0, tall ? 6 : 2.6, 0, 4.4, tall ? 1.6 : 3.4, tall ? 11.4 : 4.6, c.hull, true, tall ? 5 : 8);
+  for (let i = 0; i < 4; i++) b.box(Math.cos(i * 1.57 + 0.78) * 4.4, 1.6, Math.sin(i * 1.57 + 0.78) * 4.4, 1.6, 2.4, 1.6, c.light, 0.6);
+  const t = new ModelBuilder(tall ? 44 : 43, 12);
+  t.box(0, 1.1, -0.4, 3.6, 1.7, 3.2, c.light, 0.8);
+  t.strip(0, 1.2, 1.15, 1.2, 0.5, 0.2, c.glow, 3);
+  for (const s of [-1, 1]) {
+    t.wheel(s * 2.2, 1.6, 0, 1.3, 0.7, c.hull, 14);
+    for (const k of [-0.28, 0.28]) {
+      const m = new THREE.Matrix4().makeTranslation(s * 2.2 + k, 1.6, 0).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2 - 0.75));
+      t.add(new THREE.CylinderGeometry(0.14, 0.2, 6.4, 8).translate(0, 3.4, 0), m, c.dark);
+      t.add(new THREE.CylinderGeometry(0.24, 0.24, 0.7, 8).translate(0, 6.3, 0), m, c.mark);
+    }
+  }
+  return {
+    parts: [{ model: b.build(), motion: 'body', pivot: new THREE.Vector3() }, { model: t.build(), motion: 'turret', pivot: new THREE.Vector3(0, tall ? 11.7 : 4.9, 0) }],
+    muzzle: new THREE.Vector3(0, 6, 4.8), height: tall ? 18 : 11,
+  };
+}
+
+/** Torpedo tubes on a turntable. */
+function tubeTower(kind: 'battery' | 'urchin', c: Livery): Design {
+  const { b } = base(kind, c);
+  b.add(new THREE.SphereGeometry(4.6, 18, 8, 0, 6.3, 0, 1.57).scale(1, 0.8, 1), new THREE.Matrix4().makeTranslation(0, 0.7, 0), c.hull);
+  if (kind === 'urchin') for (let i = 0; i < 9; i++) {
+    const m = new THREE.Matrix4().makeTranslation(0, 1.5, 0).multiply(new THREE.Matrix4().makeRotationY(i * 0.698)).multiply(new THREE.Matrix4().makeRotationZ(-0.95)).multiply(new THREE.Matrix4().makeTranslation(0, 5.6, 0));
+    b.add(new THREE.ConeGeometry(0.45, 5, 6), m, c.mark);
+  } else for (let i = 0; i < 6; i++) b.strip(Math.cos(i * 1.047) * 4.4, 2, Math.sin(i * 1.047) * 4.4, 0.5, 0.9, 0.5, c.glow, 2.4);
+  const t = new ModelBuilder(kind.length + 40, 12);
+  t.box(0, 0.9, -0.3, 3.2, 1.7, 4, c.light, 0.85);
+  for (const s of [-1, 1]) for (const y of [0.55, 1.5]) {
+    t.tube(s * 0.95, y, 1.6, 0.44, 0.44, 5, c.dark, false, 12);
+    t.strip(s * 0.95, y, 4.12, 0.42, 0.42, 0.06, c.glow, 1.6);
+  }
+  return {
+    parts: [{ model: b.build(), motion: 'body', pivot: new THREE.Vector3() }, { model: t.build(), motion: 'turret', pivot: new THREE.Vector3(0, 4.2, 0) }],
+    muzzle: new THREE.Vector3(0, 1, 4.5), height: 8,
+  };
+}
+
+/** Pressure domes round an open bay that submarines leave through. */
+function dock(): Design {
+  const c = UNION;
+  const { b, w } = base('dock', c);
+  const dome = (x: number, z: number, r: number, colour: number): void => {
+    b.add(new THREE.SphereGeometry(r, 22, 10, 0, 6.3, 0, 1.57), new THREE.Matrix4().makeTranslation(x, 0.7, z), colour);
+    b.add(new THREE.TorusGeometry(r * 1.01, 0.35, 5, 28).rotateX(Math.PI / 2), new THREE.Matrix4().makeTranslation(x, 1.2, z), c.mark);
+    for (let i = 0; i < 7; i++) b.strip(x + Math.cos(i * 0.9) * r * 0.93, 0.7 + r * 0.36, z + Math.sin(i * 0.9) * r * 0.93, 0.6, 0.6, 0.6, 0xffd9a0, 2.4);
+  };
+  dome(-8.4, -8.2, 6.4, c.light);
+  dome(-9.4, 6.4, 5, c.hull);
+  b.wheel(-8.8, 3, -0.6, 1.4, 1.4, c.dark);
+  b.tube(-9, 3, -0.8, 1.5, 1.5, 6, c.dark);
+  for (const z of [-7.6, 7.6]) {
+    b.box(5.4, 5.2, z, 17, 9, 1.8, c.hull, 0.94);
+    b.strip(5.4, 7.4, z - Math.sign(z), 15, 0.4, 0.15, c.glow, 2.6);
+    b.strip(w / 2 - 1.6, 5, z, 0.3, 6, 0.6, 0xffb040, 2.6);
+  }
+  for (let i = 0; i < 4; i++) b.box(-1.5 + i * 4.6, 10, 0, 1.1, 1, 16.6, i === 1 ? c.mark : c.light);
+  b.antenna(-8.4, 7, -8.2, 6, c.dark);
+  return still(b, 12);
+}
+
+function grotto(): Design {
+  const c = ASCENDANCY;
+  const { b, w } = base('grotto', c);
+  for (let i = 0; i < 5; i++) {
+    const x = -w / 2 + 4 + i * 5.4;
+    b.add(new THREE.TorusGeometry(9 - Math.abs(i - 1.5) * 0.8, 1.1, 6, 18, Math.PI).rotateY(Math.PI / 2), new THREE.Matrix4().makeTranslation(x, 0.7, 0), i % 2 ? c.light : c.hull);
+  }
+  b.add(new THREE.CylinderGeometry(8, 8, w * 0.55, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.Matrix4().makeTranslation(-5, 0.7, 0), c.dark);
+  b.addGlow(new THREE.CircleGeometry(6.4, 18, 0, Math.PI).rotateY(Math.PI / 2), new THREE.Matrix4().makeTranslation(4.2, 0.8, 0), c.glow, 1.4);
+  for (const z of [-11, 11]) {
+    b.tube(-9, 8, z, 1.8, 1.1, 15, c.hull, true, 7);
+    b.strip(-9, 15.8, z, 1, 0.5, 1, c.glow, 4);
+  }
+  return still(b, 14);
+}
+
 function relay(): Design {
   const c = UNION;
   const { b } = base('relay', c);
@@ -214,4 +325,6 @@ function depot(): Design {
 export const createStructures = (): Record<BuildingKind, Design> => ({
   hq: hq(), refinery: refinery(), barracks: barracks(), factory: factory(), turret: tower('turret', UNION), relay: relay(), hospital: hospital(),
   stronghold: stronghold(), foundry: foundry(), sentinel: tower('sentinel', ASCENDANCY), depot: depot(),
+  airfield: airfield('airfield', UNION), aerie: airfield('aerie', ASCENDANCY), flak: skyTower('flak', UNION), spire: skyTower('spire', ASCENDANCY),
+  battery: tubeTower('battery', UNION), urchin: tubeTower('urchin', ASCENDANCY), dock: dock(), grotto: grotto(),
 });

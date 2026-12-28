@@ -10,6 +10,7 @@ import type { Mission } from './mission';
 import { Pathfinder } from './Pathfinder';
 import { updateCombat } from './systems/combat';
 import { updateConstruction } from './systems/construction';
+import { park, updateFlight } from './systems/flight';
 import { updateHarvest } from './systems/harvest';
 import { updateMovement } from './systems/movement';
 import { Vision } from './Vision';
@@ -19,7 +20,8 @@ const LOOK_EVERY = 6;
 
 export interface WorldEvents {
   shot: { projectile: Projectile; source: Entity };
-  impact: { x: number; y: number; style: WeaponStyle; splash: number; owner: Owner };
+  launched: { unit: Unit };
+  impact: { targetId: number; x: number; y: number; style: WeaponStyle; splash: number; owner: Owner };
   damaged: { entity: Entity; attackerId: number; damage: number };
   destroyed: { entity: Entity };
   constructionStarted: { building: Building };
@@ -74,6 +76,7 @@ export class World {
         e.prevX = e.x;
         e.prevY = e.y;
         e.prevHeading = e.heading;
+        e.prevAlt = e.alt;
       }
     }
     if (this.tick % LOOK_EVERY === 0) this.vision.union.update();
@@ -81,6 +84,7 @@ export class World {
     updateConstruction(this, dt);
     updateHarvest(this, dt);
     updateCombat(this, dt);
+    updateFlight(this, dt);
     updateMovement(this, dt);
     const result = this.runner.update();
     if (!result) return;
@@ -121,6 +125,7 @@ export class World {
       x, y, prevX: x, prevY: y, heading, prevHeading: heading, aim: heading, prevAim: heading,
       cooldown: 0, targetId: 0, order: { type: 'idle' }, path: [],
       bestDist: Infinity, stuck: 0, repaths: 0, chaseTimer: 0, cargo: 0,
+      ammo: def.ammo ?? 0, landed: !!def.air, alt: 0, prevAlt: 0, home: 0, slot: 0, patient: 0,
     };
     this.entities.set(unit.id, unit);
     return unit;
@@ -152,11 +157,13 @@ export class World {
 
   /** Starts a unit along a path; returns false if there is nowhere to go. */
   setPath(u: Unit, to: Vec): boolean {
+    if (u.def.air) return true;
     return this.start(u, this.paths.find(u, to));
   }
 
   /** Sends a unit to its own slot along the route its whole group shares. */
   setGroupPath(u: Unit, goal: Vec, slot: Vec): boolean {
+    if (u.def.air) return true;
     return this.start(u, this.paths.follow(u, goal, slot));
   }
 
@@ -226,6 +233,8 @@ export class World {
   spawnFrom(b: Building, kind: UnitKind): Unit {
     const front = { x: b.tx + b.def.w + 0.5, y: b.y };
     const spot = this.openGround(front, 1)[0] ?? front;
-    return this.addUnit(kind, b.owner, spot.x, spot.y);
+    const unit = this.addUnit(kind, b.owner, spot.x, spot.y);
+    if (unit.def.air) park(this, unit);
+    return unit;
   }
 }

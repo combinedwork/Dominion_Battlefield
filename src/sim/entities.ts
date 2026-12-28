@@ -44,6 +44,15 @@ export interface Unit extends EntityBase {
   repaths: number;
   chaseTimer: number;
   cargo: number;
+  /** Aircraft only: rounds left, standing on the ground, height from 0 to 1, and the pad they use. */
+  ammo: number;
+  landed: boolean;
+  alt: number;
+  prevAlt: number;
+  home: number;
+  slot: number;
+  /** Medics only: who they are treating, 0 for nobody. */
+  patient: number;
 }
 
 export interface Building extends EntityBase {
@@ -78,6 +87,8 @@ export interface Projectile {
   speed: number;
   style: WeaponStyle;
   splash: number;
+  /** Fired at something in the air, so its burst does not reach the ground. */
+  high: boolean;
 }
 
 /** Distance from a point to an entity's edge (0 when inside). */

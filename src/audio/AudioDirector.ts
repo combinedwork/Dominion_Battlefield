@@ -9,7 +9,7 @@ import type { Buffers, Mixer } from './mixer';
 import type { Mood } from './score';
 import type { SoundName } from './synth';
 
-const GUNS: Record<WeaponStyle, SoundName> = { rifle: 'rifle', bolt: 'bolt', shell: 'cannon', arc: 'mortar', lance: 'lance' };
+const GUNS: Record<WeaponStyle, SoundName> = { rifle: 'rifle', bolt: 'bolt', shell: 'cannon', arc: 'mortar', lance: 'lance', missile: 'missile', bomb: 'bomb', torpedo: 'torpedo' };
 /** Ascendancy weapons speak a fourth lower. */
 const pitch = (owner: Owner): number => (owner === PLAYER ? 1 : 0.76);
 /** Recent nearby damage that brings the music to full heat. */
@@ -112,9 +112,10 @@ export class AudioDirector {
     events.on('shot', ({ projectile: p }) => this.client.watches(p.x, p.y) && this.play(GUNS[p.style], { at: this.point(p.x, p.y), rate: pitch(p.owner) }));
     events.on('impact', ({ x, y, style }) => {
       if (!this.client.watches(x, y)) return;
-      if (style === 'arc' || style === 'lance') this.play('pop', { at: this.point(x, y) });
-      else if (style === 'shell') this.play('hit', { at: this.point(x, y) });
+      if (style === 'arc' || style === 'lance' || style === 'bomb') this.play('pop', { at: this.point(x, y) });
+      else if (style === 'shell' || style === 'missile' || style === 'torpedo') this.play('hit', { at: this.point(x, y) });
     });
+    events.on('launched', ({ unit: u }) => this.client.watches(u.x, u.y) && this.play('jet', { at: this.point(u.x, u.y), rate: pitch(u.owner) }));
     events.on('damaged', ({ entity, damage }) => {
       if (!this.client.watches(entity.x, entity.y)) return;
       const at = this.point(entity.x, entity.y);

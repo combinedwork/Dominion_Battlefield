@@ -167,6 +167,7 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); margin-left: 6px; }
 #loading.failed div { display: none; }
 
 @media (max-width: 1100px) { .views kbd { display: none; } .brief { width: 240px; } }
-@media (max-height: 760px) { .minimap { width: 190px; height: 190px; justify-self: end; } .card img { height: 36px; } }
-@media (max-height: 680px) { .minimap { width: 150px; height: 150px; } .card img { height: 28px; } }
+@media (max-height: 860px) { .minimap { width: 200px; height: 200px; justify-self: end; } .card { padding-bottom: 3px; } .card img { height: 34px; } }
+@media (max-height: 780px) { .minimap { width: 180px; height: 180px; } .card img { height: 26px; } .cards { gap: 4px; } .cards + h2 { margin-top: 6px; } }
+@media (max-height: 690px) { .minimap { width: 130px; height: 130px; } .card img { height: 18px; } }
 @media (prefers-reduced-motion: reduce) { #loading { transition: none; } }

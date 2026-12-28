@@ -69,6 +69,25 @@ const SHAPES: Record<Biome, { tall: THREE.BufferGeometry[]; stone: number; tuft?
     ],
     stone: 0x8b9cab,
   },
+  deep: {
+    tall: [
+      // Kelp: long ribbons that lean with the current.
+      merge(...[0, 1, 2, 3, 4, 5].map((i) => {
+        const g = new THREE.BoxGeometry(0.42, 7 + (i % 3) * 2, 0.06, 1, 7, 1);
+        const p = g.getAttribute('position');
+        const h = 7 + (i % 3) * 2;
+        for (let k = 0; k < p.count; k++) {
+          const t = p.getY(k) / h + 0.5;
+          p.setXYZ(k, p.getX(k) * (1 - t * 0.75) + Math.sin(t * 5 + i) * 0.5, p.getY(k) + h / 2 - 0.4, p.getZ(k) + Math.sin(t * 4 + i * 2) * 0.45 + t * t * 1.2);
+        }
+        return part(g.rotateY(i * 1.05).translate(Math.cos(i * 1.05) * 0.7, 0, Math.sin(i * 1.05) * 0.7), [0x2f5a35, 0x3d6b38, 0x55752f][i % 3], 0.08, i);
+      })),
+      // Coral: a knot of antlers.
+      merge(...[0, 1, 2, 3, 4, 5, 6].map((i) => part(new THREE.CylinderGeometry(0.1, 0.3, 2.6 + (i % 3) * 0.7, 5).translate(0, 1.2, 0).rotateZ(0.25 + (i % 3) * 0.28).rotateY(i * 0.9), [0xb0483e, 0xc97a3a, 0x9a3f6e][i % 3], 0.16, i))),
+    ],
+    stone: 0x5c6d6a,
+    tuft: part(tuft().scale(1, 1.5, 1), 0x3f6b4a),
+  },
 };
 
 function tuft(): THREE.BufferGeometry {
@@ -112,10 +131,10 @@ export class Props {
             const type = map.terrain[map.index(tx, ty)];
             if (type === Terrain.Rock) {
               const grove = fbm(tx * 0.11, ty * 0.11, seed + 60, 3);
-              const many = biome === 'green' ? (grove > 0.43 ? 4 : 0) : r(1) < 0.13 ? 1 : 0;
+              const many = biome === 'deep' ? (grove > 0.45 ? 2 : r(1) < 0.2 ? 1 : 0) : biome === 'green' ? (grove > 0.43 ? 4 : 0) : r(1) < 0.13 ? 1 : 0;
               for (let i = 0; i < many; i++) {
                 const kind = biome === 'green' ? Number(fbm(tx * 0.07, ty * 0.07, seed + 61, 2) + r(20 + i) * 0.3 > 0.66) : Number(r(5) > 0.5);
-                const size = biome === 'green' ? 1.0 + r(30 + i) * 0.85 : 1.2 + r(8) * 1.9;
+                const size = biome === 'green' ? 1.0 + r(30 + i) * 0.85 : biome === 'deep' ? 1 + r(30 + i) * 1.1 : 1.2 + r(8) * 1.9;
                 put(tall[kind], tx + r(10 + i), ty + r(80 + i), size, r(16 + i), (r(40 + i) - 0.5) * 0.12, 0.3);
               }
               if (r(2) < 0.22) put(stones, tx + r(3), ty + r(4), 0.8 + r(6) ** 3 * 3.6, r(7), 0.3, 0.3);

@@ -1,4 +1,4 @@
-import { BUILD_MENU, ENEMY, PLAYER, RULES } from '../src/config/definitions';
+import { ENEMY, menuFor, PLAYER, RULES } from '../src/config/definitions';
 import type { BuildingKind } from '../src/config/definitions';
 import type { Vec } from '../src/core/vec';
 import { commands } from '../src/sim/commands';
@@ -59,15 +59,21 @@ export function play(mission: Mission, seconds = 1500): World {
 function manageBase(world: World): void {
   const have = (kind: BuildingKind): number => world.buildings(PLAYER).filter((b) => b.kind === kind).length;
   if (!have('hq')) return;
-  const want: Record<string, number> = { refinery: 2, barracks: 1, factory: 2, turret: 3 };
-  const next = BUILD_MENU.find((k) => have(k) < Math.min(want[k], k === 'factory' && have('refinery') < 2 ? 1 : 9));
+  const sea = world.mission.biome === 'deep';
+  const want: Record<string, number> = { refinery: 2, barracks: 1, factory: 2, airfield: 0, turret: 3, flak: 2, dock: 2, battery: 3 };
+  const next = menuFor(world.mission.biome).buildings.find((k) => have(k) < Math.min(want[k], (k === 'factory' || k === 'dock') && have('refinery') < 2 ? 1 : 9));
   if (next && !commands.buildBlocker(world, next)) placeAnywhere(world, next);
   const count = (kind: string): number => world.units(PLAYER).filter((u) => u.kind === kind).length;
   const jobs = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
   if (jobs > 6 || (next && world.energy < 1800)) return;
   if (count('harvester') < 5) commands.queueUnit(world, 'harvester');
+  if (sea) {
+    commands.queueUnit(world, count('seawolf') * 5 < count('barracuda') ? 'seawolf' : 'barracuda');
+    return;
+  }
   commands.queueUnit(world, count('artillery') * 5 < count('tank') ? 'artillery' : 'tank');
-  commands.queueUnit(world, 'rifles');
+  commands.queueUnit(world, count('rockets') * 2 < count('rifles') ? 'rockets' : 'rifles');
+  if (have('airfield')) commands.queueUnit(world, 'jet');
 }
 
 function command(world: World, attacking: boolean): boolean {
@@ -77,7 +83,7 @@ function command(world: World, attacking: boolean): boolean {
   const free = army.filter((u) => u.order.type === 'idle');
   const { home } = world.places;
   const mean = army.reduce((m, u) => ({ x: m.x + u.x / army.length, y: m.y + u.y / army.length }), { x: 0, y: 0 });
-  const hasBase = world.hasBuilding(PLAYER, 'factory');
+  const hasBase = world.hasBuilding(PLAYER, 'factory') || world.hasBuilding(PLAYER, 'dock');
   const send = (units: Unit[], to: Vec): void => commands.attackMove(world, units.map((u) => u.id), to);
 
   if (stage.type === 'reach' && stage.name) {

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import type { GameClient, Quality, RadioMessage } from '../app/GameClient';
-import { BUILDINGS, BUILD_MENU, ENEMY, PLAYER, RULES, UNITS, UNIT_MENU } from '../config/definitions';
-import type { Owner, UnitKind } from '../config/definitions';
+import { BUILDINGS, ENEMY, menuFor, PLAYER, RULES, UNITS } from '../config/definitions';
+import type { Owner, BuildingKind, UnitKind } from '../config/definitions';
 import { commands } from '../sim/commands';
 import type { Building, Entity, Unit } from '../sim/entities';
 import { CAMPAIGN } from '../story/campaign';
@@ -126,18 +126,19 @@ function BuildMenu({ client }: { client: GameClient }) {
   const { world, mode, icons } = client;
   // Missions without a base have nothing to build with.
   if (!world.buildings(PLAYER).some((b) => b.def.dropoff || b.def.produces)) return null;
+  const menu = menuFor(world.mission.biome);
   const jobs = world.buildings(PLAYER).flatMap((b) => b.queue.map((q, i) => ({ ...q, active: i === 0 })));
   return (
     <section className="panel build">
       <h2>Structures</h2>
       <div className="cards">
-        {BUILD_MENU.map((kind) => {
+        {menu.buildings.map((kind) => {
           const def = BUILDINGS[kind];
           const why = commands.buildBlocker(world, kind);
           return (
             <button key={kind} className="card" disabled={!!why} aria-pressed={mode.type === 'place' && mode.kind === kind} title={`${def.description}${why ? ` ${why}.` : ''}`} onClick={() => client.build(kind)}>
               <img src={icons[kind]} alt="" />
-              <b>{def.name.split(' ').pop()}</b>
+              <b>{SHORT[kind] ?? def.name.split(' ').pop()}</b>
               <span>{why?.startsWith('Needs') ? why : def.cost}</span>
             </button>
           );
@@ -145,7 +146,7 @@ function BuildMenu({ client }: { client: GameClient }) {
       </div>
       <h2>Units</h2>
       <div className="cards">
-        {UNIT_MENU.map((kind) => {
+        {menu.units.map((kind) => {
           const def = UNITS[kind];
           const why = commands.unitBlocker(world, kind);
           const queued = jobs.filter((j) => j.kind === kind);
@@ -164,7 +165,7 @@ function BuildMenu({ client }: { client: GameClient }) {
               }}
             >
               <img src={icons[kind]} alt="" />
-              <b>{SHORT[kind]}</b>
+              <b>{SHORT[kind] ?? def.name.split(' ')[0]}</b>
               <span>{why?.startsWith('Needs') ? why : def.cost}</span>
               {queued.length > 0 && <i>{queued.length}</i>}
             </button>
@@ -175,7 +176,9 @@ function BuildMenu({ client }: { client: GameClient }) {
   );
 }
 
-const SHORT: Partial<Record<UnitKind, string>> = { rifles: 'Rifles', scout: 'Scout', tank: 'Tank', artillery: 'Artillery', harvester: 'Harvester' };
+const SHORT: Partial<Record<UnitKind | BuildingKind, string>> = {
+  flak: 'Flak', rifles: 'Rifles', rockets: 'Rockets', medics: 'Medics', scout: 'Scout', tank: 'Tank', artillery: 'Artillery', jet: 'Jet', bomber: 'Bomber',
+};
 
 function Selection({ client }: { client: GameClient }) {
   const selected = client.selected();
@@ -203,6 +206,10 @@ function status(e: Entity): string {
     if (e.progress < 1) return `Under construction, ${Math.floor(e.progress * 100)}%`;
     if (e.owner === PLAYER && e.def.produces) return e.queue.length ? `Building ${UNITS[e.queue[0].kind].name}` : 'Right-click the ground to set where new units gather';
     return e.def.description;
+  }
+  if (e.owner === PLAYER && e.def.air) {
+    const load = `${Math.floor(e.ammo)} of ${e.def.ammo} ${e.kind === 'bomber' ? 'bombs' : 'missiles'}`;
+    return e.landed ? `On the ground, ${load} loaded` : `In the air, ${load} left`;
   }
   if (e.owner === PLAYER && e.def.capacity) return `Carrying ${Math.floor(e.cargo)} of ${e.def.capacity} energy`;
   return e.def.description;
@@ -244,6 +251,7 @@ function Controls({ client }: { client: GameClient }) {
   return (
     <div className="panel views">
       <button onClick={() => client.select(client.army().map((u) => u.id))}>Whole army <kbd>G</kbd></button>
+      {client.wing().length > 0 && <button onClick={() => client.select(client.wing().map((u) => u.id))}>Aircraft <kbd>J</kbd></button>}
       <button onClick={() => client.set('paused', !client.paused)}>{client.paused ? 'Resume' : 'Pause'} <kbd>P</kbd></button>
       <button onClick={() => client.set('hudHidden', true)}>Hide HUD <kbd>H</kbd></button>
       <button onClick={() => (story ? client.brief(client.world.mission) : client.leave())}>Leave</button>

@@ -1,8 +1,9 @@
-import { BUILDINGS, ENEMY, PLAYER } from '../config/definitions';
+import { BUILDINGS, ENEMY, PLAYER, UNITS } from '../config/definitions';
 import type { BuildingKind, Owner, UnitKind } from '../config/definitions';
 import type { Vec } from '../core/vec';
 import type { Biome, Place } from './GameMap';
 import type { Unit } from './entities';
+import { park } from './systems/flight';
 import type { World } from './World';
 
 /** Seconds into the mission, the moment a stage (numbered from 0) is completed, or the loss of something named. */
@@ -42,7 +43,7 @@ export interface Raid {
   every?: number;
   /** Extra units per repeat, as a share of the first. */
   grow?: number;
-  /** Comes out of the nearest surviving foundry or stronghold to this place, and stops when none is left; or `lands` there directly. */
+  /** Comes out of the nearest surviving foundry, grotto or stronghold (jets: aerie) to this place, and stops when none is left; or `lands` there directly. */
   from: Place;
   lands?: boolean;
   /** Heads here instead of the player's nearest building. */
@@ -107,7 +108,7 @@ export class MissionRunner {
       const at = { x: p.x + (f.dx ?? 0), y: p.y + (f.dy ?? 0) };
       for (const u of this.deploy(f.owner, at, f.units, f.name)) {
         if (u.def.capacity) world.startHarvesting(u);
-        else if (f.owner === ENEMY) u.order = { type: 'guard', x: u.x, y: u.y };
+        else if (f.owner === ENEMY && !u.def.air) u.order = { type: 'guard', x: u.x, y: u.y };
       }
     }
   }
@@ -199,7 +200,7 @@ export class MissionRunner {
     const p = this.world.places[r.from];
     const d = (b: Vec): number => Math.hypot(b.x - p.x, b.y - p.y);
     return this.world.buildings(ENEMY)
-      .filter((b) => b.kind === 'foundry' || b.kind === 'stronghold')
+      .filter((b) => (UNITS[r.units[0][0]].air ? b.def.pads : ['foundry', 'grotto', 'stronghold'].includes(b.kind)))
       .sort((a, b) => d(a) - d(b))[0];
   }
 
@@ -235,6 +236,7 @@ export class MissionRunner {
         if (!spot) return out;
         const u = world.addUnit(kind, owner, spot.x, spot.y);
         u.name = name;
+        if (u.def.air) park(world, u);
         out.push(u);
       }
     }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { GameClient } from '../app/GameClient';
 import type { BuildingKind, UnitKind } from '../config/definitions';
-import { lerp, lerpAngle } from '../core/math';
+import { BUILDINGS } from '../config/definitions';
+import { angleDelta, lerp, lerpAngle } from '../core/math';
 import type { Entity } from '../sim/entities';
 import type { World } from '../sim/World';
 import { createArmourTextures } from './models/armourTextures';
@@ -13,6 +14,9 @@ import type { Heightfield } from './terrain/Heightfield';
 
 type Kind = UnitKind | BuildingKind;
 const WRECK_TIME = 26;
+/** Height aircraft fly at, and of the slab they park on, in metres. */
+const FLIGHT = 30;
+const PAD = 1.1;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const SOOT = new THREE.Color(0.1, 0.085, 0.08);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -31,6 +35,9 @@ interface Wreck {
   heading: number;
   age: number;
   life: number;
+  /** Metres it has to fall, and how fast it does. */
+  drop: number;
+  weight: number;
 }
 
 /** Draws every unit and building, instanced per kind and moving part. */
@@ -45,6 +52,8 @@ export class ArmyView {
   private world!: World;
   private field!: Heightfield;
   private gait = new Map<number, number>();
+  private banks = new Map<number, number>();
+  private clock = 0;
   private ghost: THREE.Mesh;
   private ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissiveIntensity: 0.35 });
 
@@ -65,13 +74,16 @@ export class ArmyView {
     this.field = field;
     this.wrecks = [];
     this.gait.clear();
+    this.banks.clear();
     world.events.on('destroyed', ({ entity: e }) => {
       if ((e.type === 'unit' && e.def.armour === 'soft') || !this.client.watches(e.x, e.y)) return;
-      this.wrecks.push({ kind: e.kind, frame: this.frame(e, 1, new THREE.Matrix4()), aim: e.aim, heading: e.type === 'unit' ? e.heading : 0, age: 0, life: e.type === 'unit' ? WRECK_TIME : 9 });
+      this.wrecks.push({ kind: e.kind, frame: this.frame(e, 1, new THREE.Matrix4()), aim: e.aim, heading: e.type === 'unit' ? e.heading : 0, age: 0, life: e.type === 'unit' ? WRECK_TIME : 9,
+        drop: this.lift(e, 1), weight: e.type === 'unit' && e.def.hover ? 1.2 : 14 });
     });
   }
 
   update(dt: number, alpha: number): void {
+    this.clock += dt;
     for (const b of this.batches.values()) b.used = 0;
     const frame = new THREE.Matrix4();
     for (const e of this.world.entities.values()) {
@@ -91,7 +103,10 @@ export class ArmyView {
       w.age += dt;
       const sink = Math.max(0, w.age - (w.life - 7)) * (this.designs[w.kind].height / 7);
       frame.copy(w.frame);
-      frame.elements[13] -= sink;
+      const falling = Math.min(w.drop, w.weight * w.age * w.age);
+      // Rolls over on the way down and stays as it landed.
+      if (w.drop) frame.multiply(new THREE.Matrix4().makeRotationZ(Math.min(w.age, Math.sqrt(w.drop / w.weight)) * (w.weight > 5 ? 2.2 : 0.3)));
+      frame.elements[13] -= sink + falling;
       this.put(w.kind, frame, w.aim, w.heading, 0, 1);
       return w.age < w.life;
     });
@@ -115,11 +130,18 @@ export class ArmyView {
     return out.applyMatrix4(frame);
   }
 
-  /** Scene position of an entity's middle, at ground level. */
+  /** How far above the ground something is: aircraft climb, submarines hover with a slow heave. */
+  private lift(e: Entity, alpha: number): number {
+    if (e.type === 'building') return 0;
+    if (e.def.air) return PAD + lerp(e.prevAlt, e.alt, alpha) ** 1.5 * FLIGHT;
+    return e.def.hover ? e.def.hover + Math.sin(this.clock * 0.7 + e.id) * 0.5 : 0;
+  }
+
+  /** Scene position of an entity's middle, at the height it is at. */
   position(e: Entity, alpha: number, out = new THREE.Vector3()): THREE.Vector3 {
     const x = e.type === 'unit' ? lerp(e.prevX, e.x, alpha) : e.x;
     const y = e.type === 'unit' ? lerp(e.prevY, e.y, alpha) : e.y;
-    return out.set(this.field.toWorld(x), this.field.at(x, y), this.field.toWorld(y));
+    return out.set(this.field.toWorld(x), this.field.at(x, y) + this.lift(e, alpha), this.field.toWorld(y));
   }
 
   showGhost(kind: BuildingKind | null, x = 0, y = 0, ok = true): void {
@@ -144,7 +166,14 @@ export class ArmyView {
     const y = field.toTile(at.z);
     const fwd = new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading));
     const up = new THREE.Vector3(0, 1, 0);
-    if (e.def.armour !== 'soft' && e.kind !== 'colossus') {
+    if (e.def.air || e.def.hover) {
+      // Lean into turns, eased so that small corrections do not make it twitch.
+      const turn = angleDelta(e.prevHeading, e.heading) * (e.def.air ? 11 : 4);
+      const bank = (this.banks.get(e.id) ?? 0) * 0.93 + Math.max(-0.95, Math.min(0.95, turn)) * 0.07;
+      this.banks.set(e.id, bank);
+      up.set(-Math.sin(heading) * bank, 1, Math.cos(heading) * bank).normalize();
+      fwd.y = e.def.air ? (e.alt - e.prevAlt) * 9 : 0;
+    } else if (e.def.armour !== 'soft' && e.kind !== 'colossus') {
       const r = e.def.radius;
       up.set(field.at(x - r, y) - field.at(x + r, y), r * 16, field.at(x, y - r) - field.at(x, y + r)).normalize();
       // Beside a cliff the samples reach up its face; a vehicle must not stand on edge for that.
@@ -163,7 +192,7 @@ export class ArmyView {
     const swing = Math.sin(stride);
     for (const part of b.meshes) {
       local.makeTranslation(part.pivot);
-      if (part.motion === 'turret') local.multiply(m.makeRotationY(heading - aim + (kind in BUILDING_KINDS ? Math.PI / 2 : 0)));
+      if (part.motion === 'turret') local.multiply(m.makeRotationY(heading - aim + (kind in BUILDINGS ? Math.PI / 2 : 0)));
       else if (part.motion === 'strideA' || part.motion === 'strideB') local.elements[13] += Math.max(0, part.motion === 'strideA' ? swing : -swing) * 0.32;
       else if (part.motion === 'legA' || part.motion === 'legB') {
         const s = part.motion === 'legA' ? swing : -swing;
@@ -200,7 +229,7 @@ export class ArmyView {
         this.group.add(mesh);
         return mesh;
       };
-      const solid = make(p.model.solid, kind in BUILDING_KINDS ? this.structure : this.solid, true);
+      const solid = make(p.model.solid, kind in BUILDINGS ? this.structure : this.solid, true);
       const glow = make(p.model.glow, this.glow, false);
       solid.setColorAt(0, WHITE);
       if (old[i]) {
@@ -221,7 +250,7 @@ export class ArmyView {
   portrait(kind: Kind): THREE.Group {
     const g = new THREE.Group();
     for (const p of this.designs[kind].parts) {
-      for (const mesh of [new THREE.Mesh(p.model.solid, kind in BUILDING_KINDS ? this.structure : this.solid), new THREE.Mesh(p.model.glow, this.glow)]) {
+      for (const mesh of [new THREE.Mesh(p.model.solid, kind in BUILDINGS ? this.structure : this.solid), new THREE.Mesh(p.model.glow, this.glow)]) {
         mesh.position.copy(p.pivot);
         g.add(mesh);
       }
@@ -231,6 +260,3 @@ export class ArmyView {
 }
 
 const WHITE = new THREE.Color(1, 1, 1);
-const BUILDING_KINDS: Partial<Record<Kind, true>> = {
-  hq: true, refinery: true, barracks: true, factory: true, turret: true, relay: true, hospital: true, stronghold: true, foundry: true, sentinel: true, depot: true,
-};

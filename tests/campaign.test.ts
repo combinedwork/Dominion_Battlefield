@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN, SKIRMISH } from '../src/story/campaign';
+import { CAMPAIGN, SEA_SKIRMISH, SKIRMISH } from '../src/story/campaign';
 import { ENEMY, PLAYER } from '../src/config/definitions';
 import { World } from '../src/sim/World';
 import { run } from './helpers';
 
 describe('missions', () => {
-  it.each([...CAMPAIGN, SKIRMISH].map((m) => [m.title, m] as const))('%s: sets up in full and names only things that appear', (_, m) => {
+  it.each([...CAMPAIGN, SKIRMISH, SEA_SKIRMISH].map((m) => [m.title, m] as const))('%s: sets up in full and names only things that appear', (_, m) => {
     const world = new World(m);
     expect(world.buildings()).toHaveLength(m.buildings.length);
     expect(world.units()).toHaveLength(m.forces.flatMap((f) => f.units).reduce((n, [, c]) => n + c, 0));
@@ -25,7 +25,7 @@ describe('missions', () => {
   });
 
   it('is lost with whatever it asks to protect, and says why', () => {
-    const world = new World(CAMPAIGN[5]);
+    const world = new World(CAMPAIGN.find((m) => m.title === 'Two Fires')!);
     const hospital = world.buildings(PLAYER).find((b) => b.name)!;
     hospital.hp = 1;
     world.buildings(PLAYER).filter((b) => b.def.weapon).forEach((b) => world.remove(b));
@@ -37,7 +37,7 @@ describe('missions', () => {
   });
 
   it('is lost by a player who does nothing', () => {
-    const world = new World(CAMPAIGN[7]);
+    const world = new World(CAMPAIGN[CAMPAIGN.length - 1]);
     run(world, 900, () => world.status !== 'playing');
     expect(world.status).toBe('defeat');
   }, 60_000);

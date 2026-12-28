@@ -5,7 +5,7 @@ import type { World } from '../World';
 const STUCK_TIME = 0.7;
 
 export function updateMovement(world: World, dt: number): void {
-  const units = world.units();
+  const units = world.units().filter((u) => !u.def.air);
   for (const u of units) followPath(world, u, dt);
   separate(world, units);
 }

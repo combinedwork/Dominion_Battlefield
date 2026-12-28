@@ -166,6 +166,7 @@ export class InputController {
     if (digit) return e.shiftKey ? client.assignGroup(Number(digit[1])) : client.recallGroup(Number(digit[1]));
     switch (e.code) {
       case 'KeyG': return client.select(client.army().map((u) => u.id));
+      case 'KeyJ': return client.select(client.wing().map((u) => u.id));
       case 'KeyT': return client.selectedUnits().length ? client.set('mode', { type: 'attackMove' }) : undefined;
       case 'KeyX': return client.stop();
       case 'KeyF': return client.focusSelection();

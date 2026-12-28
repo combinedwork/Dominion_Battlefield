@@ -2,8 +2,14 @@
 
 An original science-fiction real-time strategy game for the browser, fought on the ground. Harvest energy
 crystal, build a base, raise an army and take a battlefield 1.3 km across. **The Cinder War** is a story
-campaign of eight missions on three worlds: green Aurelia, volcanic Cinder and frozen Hale. **Open battle**
-puts two bases and about two hundred units on one field from the first minute. There is no multiplayer yet.
+campaign of ten missions on three worlds: green Aurelia, volcanic Cinder and frozen Hale, one of them on the sea
+floor under Hale's ice. **Open battle** puts two bases and about two hundred units on one field from the first
+minute, and **Underwater battle** does the same with submarines. There is no multiplayer yet.
+
+- **Soldiers**: rifle squads, rocket squads that can also hit aircraft, and medics who heal the squads around them.
+- **Aircraft**: jets and bombers fly from an airfield with four pads, attack, and return to rearm. Flak guns,
+  rocket squads and jets can shoot aircraft down.
+- **Submarines**: scout, attack and missile submarines, built in a dock. They only appear in underwater battles.
 
 Built with TypeScript, Vite, Three.js (WebGL 2) and React. Every model, texture,
 landscape, sound and note of music is generated in code; there are no external assets.
@@ -34,7 +40,7 @@ Open http://localhost:5173 in Chrome, Safari or Edge.
 | Right-click | Move, attack, harvest, or set where a factory's units gather |
 | `T` then click | Attack-move: fight everything on the way |
 | `X` | Stop |
-| `G` | Select the whole army |
+| `G`, `J` | Select the whole army, select all aircraft |
 | `Shift` + `1`-`9`, then `1`-`9` | Save a group, select it (again to go to it) |
 | `W` `A` `S` `D`, arrows, middle-drag | Pan |
 | Scroll or pinch | Zoom |
@@ -66,6 +72,7 @@ tests/
 - Groups share one search outwards from their goal, so ordering a hundred units costs about as much as one.
 - To add a mission, append an entry to `story/campaign.ts`. The tests play every mission to check it can be won.
 - Height is only for looks: the rules see a flat grid of tiles where rock and water are impassable.
+- Aircraft ignore the grid and live in `sim/systems/flight.ts`: take off, attack run, return to a pad, rearm.
 - Units and buildings are instanced per kind, so army size barely affects draw calls.
 - The score in `audio/score.ts` is data, written a bar at a time from the current mood and how fierce the
   fighting is. Browsers only allow sound after the first click or key press.

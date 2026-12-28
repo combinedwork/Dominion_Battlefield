@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fbm } from '../../core/noise';
+import { fbm, hash2 } from '../../core/noise';
 import { Terrain } from '../../sim/GameMap';
 import type { Biome, GameMap } from '../../sim/GameMap';
 import type { Shroud } from '../Shroud';
@@ -34,6 +34,24 @@ const GROUND: Record<Biome, string> = {
     float shore = smoothstep(3.2, 0.2, vGround.y - water);
     heat = (vec3(3.2, 0.65, 0.09) * vein + vec3(1.0, 0.16, 0.02) * shore * shore) * (1.0 - plate);
     rough = 0.9;`,
+  deep: /* glsl */ `
+    vec3 silt = mix(vec3(0.13, 0.15, 0.13), vec3(0.27, 0.27, 0.21), smoothstep(0.35, 0.65, n1.r));
+    silt *= 0.95 + 0.1 * sin(at.y * 0.55 + at.x * 0.2 + n2.r * 9.0);
+    col = mix(silt, vec3(0.05, 0.1, 0.075), smoothstep(0.52, 0.66, n1.a * 0.6 + n2.a * 0.4) * 0.8);
+    vec3 cliff = mix(vec3(0.05, 0.075, 0.085), vec3(0.17, 0.2, 0.19), strata);
+    cliff = mix(cliff, vec3(0.3, 0.09, 0.1), smoothstep(0.6, 0.75, n2.r) * 0.55);
+    col = mix(col, cliff, steep);
+    // Sunlight bent by the waves far above.
+    vec2 cp = at / 9.0 + (n1.rg - 0.5) * 6.0, ci = cp;
+    float cs = 1.0;
+    for (int k = 0; k < 4; k++) {
+      float ct = time * 0.45 * (1.0 - 3.5 / float(k + 1)) + 23.0;
+      ci = cp + vec2(cos(ct - ci.x) + sin(ct + ci.y), sin(ct - ci.y) + cos(ct + ci.x));
+      cs += 0.168 / length(1.0 / max(vec2(0.02), abs(vec2(sin(ci.x + ct), cos(ci.y + ct)))));
+    }
+    float net = smoothstep(1.28, 1.62, cs);
+    heat = col * vec3(0.5, 1.15, 1.2) * net * 0.9 * clamp(wn.y, 0.0, 1.0);
+    rough = 0.95;`,
   ice: /* glsl */ `
     col = mix(vec3(0.52, 0.6, 0.68), vec3(0.72, 0.77, 0.81), smoothstep(0.3, 0.65, n1.r));
     float bare = smoothstep(0.55, 0.7, n1.a) * (1.0 - steep);
@@ -55,7 +73,8 @@ export class TerrainView {
     const across = (field.n - 1) / n;
     for (let cy = 0; cy < across; cy++) for (let cx = 0; cx < across; cx++) this.group.add(this.mesh(this.chunk(cx * n, cy * n, n), material));
     this.group.add(this.mesh(this.surroundings(), material, false));
-    this.group.add(this.liquid());
+    if (biome !== 'deep') this.group.add(this.liquid());
+    else this.group.add(this.shafts());
   }
 
   update(time: number): void {
@@ -162,13 +181,13 @@ export class TerrainView {
   private groundMaterial(): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal }, water: { value: WATER_LEVEL } });
+      Object.assign(shader.uniforms, { noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal }, water: { value: WATER_LEVEL }, time: this.time });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 mask; varying vec3 vMask, vGround, vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMask = mask; vGround = position; vUp = normal;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vMask, vGround, vUp; uniform sampler2D noiseMap, bumpMapping; uniform float water;
+          varying vec3 vMask, vGround, vUp; uniform sampler2D noiseMap, bumpMapping; uniform float water, time;
           float rough; vec3 heat; vec3 wn;`)
         .replace('#include <map_fragment>', /* glsl */ `
           vec2 at = vGround.xz;
@@ -207,14 +226,50 @@ export class TerrainView {
     return this.shroud.cover(m);
   }
 
+  /** Slanting beams of light from the surface. */
+  private shafts(): THREE.Mesh {
+    const reach = this.field.map.size * TILE;
+    const g = new THREE.InstancedBufferGeometry();
+    const quad = new THREE.PlaneGeometry(1, 1);
+    g.index = quad.index;
+    g.setAttribute('position', quad.getAttribute('position'));
+    const count = 90;
+    const spot = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) spot.set([(hash2(i, 1, 5) - 0.5) * reach, (hash2(i, 2, 5) - 0.5) * reach, 10 + hash2(i, 3, 5) * 26, hash2(i, 4, 5)], i * 4);
+    g.setAttribute('spot', new THREE.InstancedBufferAttribute(spot, 4));
+    g.instanceCount = count;
+    const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { time: this.time }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute vec4 spot; uniform float time; varying vec2 vP; varying float vGlow;
+        void main() {
+          vP = position.xy + vec2(0.0, 0.5);
+          vec3 foot = vec3(spot.x, -4.0, spot.y);
+          vec3 across = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
+          vec3 at = foot + across * position.x * spot.z * (1.2 - 0.5 * vP.y) + vec3(0.3, 1.0, 0.34) * vP.y * 110.0;
+          vGlow = (0.5 + 0.5 * sin(time * (0.25 + spot.w * 0.3) + spot.w * 40.0)) * smoothstep(40.0, 160.0, distance(cameraPosition, foot));
+          gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vP; varying float vGlow;
+        void main() {
+          float a = pow(max(0.0, 1.0 - abs(vP.x) * 2.0), 1.6) * smoothstep(0.0, 0.25, vP.y) * smoothstep(1.0, 0.45, vP.y);
+          gl_FragColor = vec4(vec3(0.1, 0.32, 0.36) * a * vGlow * 0.22, 1.0);
+        }`,
+    }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    return mesh;
+  }
+
   private liquid(): THREE.Mesh {
     const extent = (this.field.map.size + BEYOND) * TILE;
     const g = new THREE.PlaneGeometry(extent, extent).rotateX(-Math.PI / 2);
     const uniforms = { time: this.time, noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal } };
     const lava = this.biome === 'ash';
     const m = new THREE.MeshStandardMaterial({
-      color: { green: 0x0e3a40, ash: 0x140a08, ice: 0x5d8fae }[this.biome],
-      roughness: { green: 0.09, ash: 0.8, ice: 0.16 }[this.biome], metalness: 0,
+      color: { green: 0x0e3a40, ash: 0x140a08, ice: 0x5d8fae, deep: 0 }[this.biome],
+      roughness: { green: 0.09, ash: 0.8, ice: 0.16, deep: 1 }[this.biome], metalness: 0,
       transparent: this.biome === 'green', opacity: 0.86,
     });
     m.onBeforeCompile = (shader) => {

@@ -6,7 +6,7 @@ import { commands } from '../sim/commands';
 import type { Building, Entity, Unit } from '../sim/entities';
 import type { Mission } from '../sim/mission';
 import { World } from '../sim/World';
-import { CAMPAIGN, SKIRMISH } from '../story/campaign';
+import { CAMPAIGN, SEA_SKIRMISH, SKIRMISH } from '../story/campaign';
 import { loadProgress, saveProgress } from './progress';
 import { loadSound, saveSound } from './soundSettings';
 import type { SoundSettings } from './soundSettings';
@@ -94,9 +94,9 @@ export class GameClient {
     return !this.fogged || this.world.vision[PLAYER].at(x, y);
   }
 
-  /** A mission opens once the one before it is done. */
+  /** A mission opens once the one before it is done, and stays open if missions are added ahead of it. */
   unlocked(index: number): boolean {
-    return index === 0 || this.done.has(CAMPAIGN[index - 1].id);
+    return index === 0 || this.done.has(CAMPAIGN[index - 1].id) || CAMPAIGN.slice(index).some((m) => this.done.has(m.id));
   }
 
   /** Sets a mission up behind its briefing. */
@@ -114,8 +114,8 @@ export class GameClient {
     this.enter('play', this.world.mission);
   }
 
-  skirmish(): void {
-    this.enter('play', SKIRMISH);
+  skirmish(where: 'land' | 'sea' = 'land'): void {
+    this.enter('play', where === 'sea' ? SEA_SKIRMISH : SKIRMISH);
   }
 
   /** Back to the title, with a battle under way behind it. */
@@ -173,9 +173,14 @@ export class GameClient {
     return this.selection.size === 1 && e?.type === 'building' && e.owner === PLAYER ? e : null;
   }
 
-  /** Every armed unit the player has. */
+  /** Every armed unit the player has, except aircraft, which would arrive long before the rest. */
   army(): Unit[] {
-    return this.world.units(PLAYER).filter((u) => u.def.weapon);
+    return this.world.units(PLAYER).filter((u) => u.def.weapon && !u.def.air);
+  }
+
+  /** Every aircraft. */
+  wing(): Unit[] {
+    return this.world.units(PLAYER).filter((u) => u.def.air);
   }
 
   assignGroup(n: number): void {
@@ -310,7 +315,7 @@ export class GameClient {
     world.events.on('gameOver', ({ victory }) => {
       if (this.screen !== 'play') return;
       this.mode = { type: 'normal' };
-      if (victory && mission !== SKIRMISH) {
+      if (victory && CAMPAIGN.includes(mission)) {
         this.done.add(mission.id);
         saveProgress(this.done);
       }
@@ -342,7 +347,7 @@ export class GameClient {
 
   /** The title screen's battle: the whole army goes for the middle of the field. */
   private parade(): void {
-    commands.attackMove(this.world, this.army().map((u) => u.id), this.world.places.centre);
+    commands.attackMove(this.world, [...this.army(), ...this.wing()].map((u) => u.id), this.world.places.centre);
     // Open on the fight, not on the march to it.
     for (let i = 0; i < 13 * RULES.tickRate; i++) this.world.step(STEP);
   }

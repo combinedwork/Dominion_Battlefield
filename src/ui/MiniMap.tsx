@@ -13,6 +13,7 @@ type Rgb = [number, number, number];
 const TONES: Record<Biome, Record<number, Rgb>> = {
   green: { [Terrain.Ground]: [92, 98, 58], [Terrain.Rock]: [38, 50, 34], [Terrain.Water]: [22, 58, 70], [Terrain.Plate]: [112, 114, 112] },
   ash: { [Terrain.Ground]: [78, 66, 62], [Terrain.Rock]: [32, 27, 27], [Terrain.Water]: [168, 62, 20], [Terrain.Plate]: [112, 110, 108] },
+  deep: { [Terrain.Ground]: [38, 92, 104], [Terrain.Rock]: [12, 38, 50], [Terrain.Water]: [6, 20, 32], [Terrain.Plate]: [92, 112, 116] },
   ice: { [Terrain.Ground]: [148, 166, 182], [Terrain.Rock]: [62, 76, 94], [Terrain.Water]: [72, 118, 148], [Terrain.Plate]: [118, 122, 126] },
 };
 
@@ -66,7 +67,7 @@ export function MiniMap({ client }: { client: GameClient }) {
         g.fillStyle = e.owner === PLAYER ? '#6cd0ff' : '#ff5a3a';
         if (e.type === 'building') g.fillRect(e.tx * k, e.ty * k, e.def.w * k, e.def.h * k);
         else {
-          const s = e.kind === 'colossus' || e.kind === 'crawler' ? 6 : 2.6;
+          const s = e.kind === 'colossus' || e.kind === 'crawler' || e.kind === 'kraken' ? 6 : 2.6;
           g.fillRect(e.x * k - s / 2, e.y * k - s / 2, s, s);
         }
       }

@@ -2,7 +2,7 @@
 import { hash2 } from '../core/noise';
 
 export type SoundName =
-  | 'rifle' | 'bolt' | 'cannon' | 'mortar' | 'lance' | 'hit' | 'pop' | 'blast' | 'boom' | 'groan'
+  | 'rifle' | 'bolt' | 'cannon' | 'mortar' | 'lance' | 'missile' | 'bomb' | 'torpedo' | 'jet' | 'hit' | 'pop' | 'blast' | 'boom' | 'groan'
   | 'built' | 'ready' | 'click' | 'select' | 'move' | 'attack' | 'radio' | 'stage' | 'hum' | 'drum' | 'tick';
 
 const TAU = Math.PI * 2;
@@ -138,6 +138,47 @@ export const RECIPES: Record<SoundName, Recipe> = {
       const o = v.osc('saw');
       const f = v.low(2);
       return (t) => attack(t, 0.002) * decay(t, 0.16) * f(o(520 + 1500 * decay(t, 0.08)), 3600);
+    },
+  },
+  missile: {
+    // Ignition crack, then a rush that falls away.
+    seconds: 1.1, level: 0.7,
+    program: (v) => {
+      const f = v.band(1.3);
+      const deep = v.low(1);
+      return (t) => attack(t, 0.004) * Math.tanh(1.6 * (f(v.noise(), 700 + 2600 * decay(t, 0.9)) * decay(t, 1) + deep(v.noise(), 220) * decay(t, 0.5) * 2));
+    },
+  },
+  bomb: {
+    seconds: 0.9, level: 0.35,
+    program: (v) => {
+      const o = v.osc();
+      const f = v.band(4);
+      return (t) => attack(t, 0.12) * mix(1, 0, (t - 0.75) / 0.15) * (o(1150 - 620 * t) * 0.4 + f(v.noise(), 1500 - 800 * t) * 0.5);
+    },
+  },
+  torpedo: {
+    // Tube flood, a dull knock and bubbles.
+    seconds: 1.2, level: 0.7,
+    program: (v) => {
+      const o = v.osc();
+      const b = v.osc();
+      const f = v.low(1.6);
+      return (t) => attack(t, 0.006) * (o(58 + 70 * decay(t, 0.12)) * decay(t, 0.5) + f(v.noise(), 260 + 900 * decay(t, 0.3)) * decay(t, 0.9) * 1.5
+        + b(380 + 260 * Math.sin(t * 41) + 160 * Math.sin(t * 97)) * decay(Math.max(0, t - 0.1), 0.8) * 0.16);
+    },
+  },
+  jet: {
+    seconds: 2.6, level: 0.75,
+    program: (v) => {
+      const f = v.band(1.1);
+      const low = v.low(1);
+      const whine = v.osc('saw');
+      return (t) => {
+        const swell = Math.sin(Math.min(1, t / 2.6) * Math.PI) ** 2;
+        const fall = 1 - 0.35 * mix(0, 1, (t - 0.9) / 0.9);
+        return swell * Math.tanh(1.4 * (f(v.noise(), 1500 * fall) + low(v.noise(), 240 * fall) * 2.6 + whine(410 * fall) * 0.06));
+      };
     },
   },
   hit: {

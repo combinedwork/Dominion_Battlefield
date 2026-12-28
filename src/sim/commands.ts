@@ -2,12 +2,14 @@
  * Every player action enters the simulation through these functions. Keeping one entry point
  * means input, UI, tests and (later) replays or networking all share the same validated path.
  */
-import { BUILDINGS, PLAYER, RULES, UNITS } from '../config/definitions';
+import { BUILDINGS, menuFor, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { BuildingKind, UnitKind } from '../config/definitions';
 import type { Vec } from '../core/vec';
 import { distanceTo } from './entities';
 import type { Building, Unit } from './entities';
 import type { World } from './World';
+import { canHit } from './systems/combat';
+import { PADS } from './systems/flight';
 
 const ownUnits = (world: World, ids: Iterable<number>): Unit[] => {
   const out: Unit[] = [];
@@ -23,7 +25,10 @@ const ownBuilding = (world: World, id: number): Building | null => {
   return e?.type === 'building' && e.owner === PLAYER ? e : null;
 };
 
-function sendGroup(world: World, units: Unit[], target: Vec, type: 'move' | 'attackMove'): void {
+function sendGroup(world: World, all: Unit[], target: Vec, type: 'move' | 'attackMove'): void {
+  for (const u of all) if (u.def.air) u.order = { type, x: target.x, y: target.y };
+  const units = all.filter((u) => !u.def.air);
+  if (!units.length) return;
   const { map } = world;
   const moving = new Set(units);
   const exact = units.length === 1 && map.passable(Math.floor(target.x), Math.floor(target.y));
@@ -57,7 +62,7 @@ export const commands = {
     const target = world.entities.get(targetId);
     if (!target || target.owner === PLAYER || !world.vision[PLAYER].knows(target)) return;
     for (const u of ownUnits(world, ids)) {
-      if (!u.def.weapon) continue;
+      if (!u.def.weapon || !canHit(u.def.weapon, target)) continue;
       u.order = { type: 'attack', targetId };
       u.chaseTimer = 0;
       u.repaths = 0;
@@ -97,7 +102,7 @@ export const commands = {
   /** Per-tile validity for the placement preview, plus the overall result. */
   checkPlacement(world: World, kind: BuildingKind, tx: number, ty: number): { ok: boolean; tiles: boolean[]; inRange: boolean } {
     const def = BUILDINGS[kind];
-    const units = world.units();
+    const units = world.units().filter((u) => !u.def.air);
     const tiles: boolean[] = [];
     for (let y = ty; y < ty + def.h; y++) {
       for (let x = tx; x < tx + def.w; x++) {
@@ -130,7 +135,14 @@ export const commands = {
 
   unitBlocker(world: World, kind: UnitKind): string | null {
     const factory = commands.factoryFor(world, kind);
-    if (!factory) return `Needs ${BUILDINGS[kind === 'rifles' ? 'barracks' : 'factory'].name.split(' ').pop()}`;
+    if (!factory) {
+      const maker = menuFor(world.mission.biome).buildings.find((b) => BUILDINGS[b].produces?.includes(kind));
+      return `Needs ${maker ? BUILDINGS[maker].name.split(' ').pop() : 'a base'}`;
+    }
+    if (UNITS[kind].air) {
+      const wing = world.units(PLAYER).filter((u) => u.def.air).length + world.buildings(PLAYER).reduce((n, b) => n + b.queue.filter((q) => UNITS[q.kind].air).length, 0);
+      if (wing >= PADS * world.buildings(PLAYER).filter((b) => b.def.pads && b.progress >= 1).length) return 'Needs a pad';
+    }
     if (factory.queue.length >= RULES.maxQueue) return 'Queue full';
     const queued = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
     if (world.units(PLAYER).length + queued >= RULES.unitCap) return 'Unit limit reached';

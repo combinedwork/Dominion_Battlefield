@@ -18,6 +18,9 @@ const site = (owner: Owner, kind: BuildingKind, at: Place, dx = 0, dy = 0, name?
 /** A working Union base: enough to start building an army at once. */
 const BASE: Site[] = [site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home', 6, -2), site(PLAYER, 'barracks', 'home', -1, -7)];
 const FULL_BASE: Site[] = [...BASE, site(PLAYER, 'factory', 'home', -7, 1), site(PLAYER, 'turret', 'home', 9, -9)];
+/** The same on the sea floor. */
+const SEA_BASE: Site[] = [site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home', 6, -2), site(PLAYER, 'dock', 'home', -7, 1), site(PLAYER, 'battery', 'home', 9, -9)];
+const AIR_BASE: Site[] = [site(PLAYER, 'airfield', 'home', 2, 10), site(PLAYER, 'flak', 'home', 6, -8)];
 const WORKERS: Troops = [['harvester', 2]];
 
 /** An Ascendancy camp: something to send raids from, with towers in front. */
@@ -25,13 +28,17 @@ const camp = (at: Place, towers = 2): Site[] => [
   site(ENEMY, 'foundry', at),
   ...([[-5, 4], [4, 5], [-6, -3]] as const).slice(0, towers).map(([x, y]) => site(ENEMY, 'sentinel', at, x, y)),
 ];
+const seaCamp = (at: Place, towers = 2): Site[] => [
+  site(ENEMY, 'grotto', at),
+  ...([[-5, 4], [4, 5], [-6, -3]] as const).slice(0, towers).map(([x, y]) => site(ENEMY, 'urchin', at, x, y)),
+];
 const FORTRESS: Site[] = [
   site(ENEMY, 'stronghold', 'enemy'), site(ENEMY, 'foundry', 'enemy', -7, -4), site(ENEMY, 'foundry', 'enemy', 4, 8),
   site(ENEMY, 'sentinel', 'enemy', -9, 3), site(ENEMY, 'sentinel', 'enemy', -4, 9), site(ENEMY, 'sentinel', 'enemy', -8, 8),
 ];
 
 /**
- * The Cinder War, in eight missions. Sixty years ago the Union sealed the lanes to a burning colony on
+ * The Cinder War, in ten missions. Sixty years ago the Union sealed the lanes to a burning colony on
  * Cinder and recorded no survivors. The Ascendancy are the survivors' grandchildren.
  */
 export const CAMPAIGN: Mission[] = [
@@ -155,6 +162,35 @@ export const CAMPAIGN: Mission[] = [
     victory: 'In the bunker under the second depot you find bunks, a school and a garden under lamps. These were not barracks. A girl of nine tells the medics her family is from Cinder, and has been for four generations.',
   },
   {
+    id: 'deep-1', title: 'Black Water', world: 'The ocean under Hale', biome: 'deep', seed: 38, energy: 3500,
+    briefing: [
+      { speaker: VARGA, text: 'The depots were only the top of it. Pipes run down through the ice into an ocean nobody has ever mapped, and there is a submarine yard on the bottom.' },
+      { speaker: MARSH, text: 'We have lowered a dock, a refinery and every submarine the Union owns. It is dark down there. Mantas have the best sonar, so let them go first.' },
+    ],
+    buildings: [
+      ...SEA_BASE, ...seaCamp('centre', 1), ...seaCamp('north'), site(ENEMY, 'grotto', 'enemy', 0, 0, 'The submarine yard'),
+      site(ENEMY, 'urchin', 'enemy', -8, 3), site(ENEMY, 'urchin', 'enemy', -3, 8), site(ENEMY, 'depot', 'enemy', 6, 3),
+    ],
+    forces: [
+      ours('home', [['manta', 3], ['barracuda', 5], ['seawolf', 1]], 8, -8), ours('home', WORKERS, 9, 4),
+      guards('homeGate', [['eel', 4]]),
+      guards('centre', [['lurker', 4], ['eel', 5]], -3, 4),
+      guards('north', [['lurker', 4], ['eel', 4]], -3, 5),
+      guards('enemy', [['kraken', 1], ['lurker', 7], ['eel', 6]], -6, 6),
+    ],
+    raids: [
+      { cue: { at: 75 }, every: 65, grow: 0.2, from: 'centre', units: [['eel', 4], ['lurker', 1]] },
+      { cue: { at: 150 }, every: 95, grow: 0.2, from: 'north', units: [['lurker', 3], ['eel', 2]] },
+    ],
+    stages: [{ type: 'destroy', name: 'The submarine yard', text: 'Destroy the submarine yard' }],
+    radio: [
+      { cue: { at: 3 }, speaker: MARSH, text: 'Submarines take orders like anything else. Build more at the dock, and torpedo batteries to guard it.' },
+      { cue: { at: 40 }, speaker: 'Manta Two', text: 'Something very large just moved on the far side of the reef. It was singing.' },
+      { cue: { at: 77 }, speaker: 'Manta Two', text: 'Fast contacts coming out of the middle. They are heading for the dock.' },
+    ],
+    victory: 'The yard collapses into the silt. In its office, dry behind a bulkhead, hangs a painting of a blue sky by somebody who had clearly never seen one. The harbour log lists one more departure: a walker, carrying charts, bound for the surface.',
+  },
+  {
     id: 'ground-5', title: 'The Last Sermon', world: 'Hale, moon of Ossian', biome: 'ice', seed: 44, energy: 3500,
     briefing: [
       { speaker: MARSH, text: 'The walker Last Sermon carries their charts, every landing site they have prepared. A lifter is on its way to collect it.' },
@@ -208,6 +244,37 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Both camps fall. Captain Renn reads the two thousand names aloud on an open channel, to both armies. It takes three hours. Nobody fires. Then the Prelate answers with a single line: come to Cinder and say it to our faces.',
   },
   {
+    id: 'air-1', title: 'Red Sky', world: 'Cinder', biome: 'ash', seed: 58, energy: 4500,
+    briefing: [
+      { speaker: VARGA, text: 'We are going to Cinder, and their jets are in the way. They fly from an air base in the north-east called the Rookery.' },
+      { speaker: VARGA, text: 'You have an airfield and your own wing now. Jets come home to rearm by themselves. Keep flak and rocket squads near anything you would like to keep, and burn that base down.' },
+    ],
+    buildings: [
+      ...FULL_BASE, ...AIR_BASE, ...camp('enemyGate'), ...camp('north', 1),
+      site(ENEMY, 'aerie', 'enemy', 0, 0, 'The Rookery'), site(ENEMY, 'aerie', 'enemy', -1, 7),
+      site(ENEMY, 'spire', 'enemy', -7, 2), site(ENEMY, 'spire', 'enemyGate', 5, -4), site(ENEMY, 'sentinel', 'enemy', -8, 6), site(ENEMY, 'foundry', 'enemy', -8, -5),
+    ],
+    forces: [
+      ours('home', [['tank', 6], ['rockets', 5], ['rifles', 4], ['medics', 2]], 8, -8), ours('home', [['harvester', 3]], 9, 4), ours('home', [['jet', 3], ['bomber', 1]]),
+      guards('enemy', [['wasp', 6]]),
+      guards('enemy', [['ravager', 6], ['zealots', 8], ['slingers', 5]], -5, 6),
+      guards('enemyGate', [['ravager', 5], ['raider', 5], ['slingers', 4]], -4, 4),
+      guards('north', [['ravager', 3], ['zealots', 6]], -3, 4),
+    ],
+    raids: [
+      { cue: { at: 50 }, every: 70, grow: 0.12, from: 'enemy', units: [['wasp', 3]] },
+      { cue: { at: 85 }, every: 75, grow: 0.18, from: 'enemyGate', units: [['raider', 5], ['zealots', 5], ['slingers', 2]] },
+      { cue: { at: 170 }, every: 100, grow: 0.18, from: 'enemy', units: [['ravager', 5], ['slingers', 2]] },
+    ],
+    stages: [{ type: 'destroy', name: 'The Rookery', text: 'Destroy the air base called the Rookery' }],
+    radio: [
+      { cue: { at: 3 }, speaker: VARGA, text: 'Press J for your aircraft, then right-click a target. Needle spires shred jets, so send tanks for those.' },
+      { cue: { at: 51 }, speaker: 'Kestrel Lead', text: 'Wasps in the air, low and fast from the north-east. Scramble, scramble.' },
+      { cue: { at: 200 }, speaker: ORAS, text: 'We learned to fly in lava tubes. You learned in simulators. Do go on.' },
+    ],
+    victory: 'The last Wasp lands on your own airfield with its lights on and its hands, so to speak, up. Its pilot asks one question before the medics take her: is the old colony still there? The road to it is open now.',
+  },
+  {
     id: 'ground-7', title: 'What Cinder Remembers', world: 'Cinder', biome: 'ash', seed: 63, energy: 4000,
     briefing: [
       { speaker: RENN, text: 'Some of them want to talk. The garrison of Ashen Crown does not, and it is sitting on top of the old colony with guns on every road.' },
@@ -215,11 +282,12 @@ export const CAMPAIGN: Mission[] = [
     ],
     buildings: [
       ...FULL_BASE, ...FORTRESS.filter((s) => s.kind !== 'stronghold'), site(ENEMY, 'stronghold', 'enemy', 0, 0, 'Ashen Crown'), ...camp('enemyGate', 3),
-      site(ENEMY, 'sentinel', 'north', 0, 0), site(ENEMY, 'sentinel', 'east', 0, 0),
+      site(ENEMY, 'sentinel', 'north', 0, 0), site(ENEMY, 'sentinel', 'east', 0, 0), site(ENEMY, 'spire', 'enemy', -5, 6), site(ENEMY, 'spire', 'enemyGate', 5, -4), ...AIR_BASE,
     ],
     forces: [
       ours('home', [['tank', 8], ['scout', 4], ['rifles', 6], ['artillery', 3]], 8, -8), ours('home', [['harvester', 3]], 9, 4),
-      guards('enemy', [['colossus', 1], ['ravager', 8], ['zealots', 14], ['mortar', 3]], -6, 6),
+      guards('enemy', [['colossus', 1], ['ravager', 8], ['zealots', 12], ['slingers', 4], ['mortar', 3]], -6, 6),
+      ours('home', [['jet', 2]]),
       guards('enemyGate', [['ravager', 7], ['zealots', 10], ['raider', 7]], -4, 4),
       guards('north', [['ravager', 3], ['zealots', 7]], -3, 0), guards('east', [['ravager', 3], ['zealots', 7]], 0, 3),
     ],
@@ -241,9 +309,9 @@ export const CAMPAIGN: Mission[] = [
       { speaker: VARGA, text: 'That is everything they have left, on the plain below Highport. Oras is walking with it, in a Colossus called Unbroken Vow.' },
       { speaker: RENN, text: 'Break the Vow and the rest will stop. I have talked to their captains. They are tired. So are we.' },
     ],
-    buildings: [...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'turret', 'home', 11, -3), ...FORTRESS, ...camp('centre', 3), ...camp('north'), ...camp('east')],
+    buildings: [...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'turret', 'home', 11, -3), site(PLAYER, 'flak', 'home', 6, -11), site(PLAYER, 'airfield', 'home', -8, 8), ...FORTRESS, site(ENEMY, 'aerie', 'enemy', -1, -9), site(ENEMY, 'spire', 'enemy', -5, 5), ...camp('centre', 3), ...camp('north'), ...camp('east')],
     forces: [
-      ours('home', [['tank', 14], ['scout', 6], ['rifles', 12], ['artillery', 5]], 8, -8), ours('home', [['harvester', 4]], 9, 4),
+      ours('home', [['tank', 14], ['scout', 6], ['rifles', 10], ['rockets', 5], ['medics', 3], ['artillery', 5]], 8, -8), ours('home', [['jet', 3], ['bomber', 1]]), guards('enemy', [['wasp', 4]]), ours('home', [['harvester', 4]], 9, 4),
       guards('enemy', [['ravager', 10], ['zealots', 17], ['mortar', 5]], -6, 6),
       guards('centre', [['ravager', 8], ['zealots', 14], ['raider', 7]], -4, 4),
       guards('north', [['ravager', 5], ['zealots', 8]], -3, 5), guards('east', [['ravager', 5], ['zealots', 8]], -4, 4),
@@ -251,6 +319,7 @@ export const CAMPAIGN: Mission[] = [
     raids: [
       { cue: { at: 50 }, every: 60, grow: 0.15, from: 'centre', units: [['raider', 7], ['zealots', 9]] },
       { cue: { at: 120 }, every: 90, grow: 0.15, from: 'enemy', units: [['ravager', 7], ['mortar', 1]] },
+      { cue: { at: 100 }, every: 110, from: 'enemy', units: [['wasp', 3]] },
       { cue: { after: 0 }, from: 'enemy', units: [['colossus', 1]], name: 'Unbroken Vow' },
       { cue: { after: 0 }, from: 'enemy', units: [['colossus', 1], ['ravager', 14], ['zealots', 16], ['mortar', 4]] },
     ],
@@ -269,24 +338,52 @@ export const CAMPAIGN: Mission[] = [
 
 /** Everything on one field: two bases, camps on every road and about two hundred units from the first minute. */
 export const SKIRMISH: Mission = {
-  id: 'open-battle', title: 'Open battle', world: 'Aurelia', biome: 'green', seed: 7, energy: 8000,
+  id: 'open-battle', title: 'Open battle', world: 'Aurelia', biome: 'green', seed: 7, energy: 10000,
   briefing: [],
   buildings: [
     ...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'refinery', 'home', -7, -4),
+    site(PLAYER, 'airfield', 'home', -8, 8), site(PLAYER, 'flak', 'home', 6, -11),
     ...FORTRESS, ...camp('enemyGate'), ...camp('north'), ...camp('east'),
+    site(ENEMY, 'aerie', 'enemy', -1, -9), site(ENEMY, 'spire', 'enemy', -5, 5), site(ENEMY, 'spire', 'enemyGate', 5, -4),
   ],
   forces: [
+    ours('home', [['jet', 3], ['bomber', 1]]), guards('enemy', [['wasp', 4]]),
     ours('home', [['harvester', 5]], 9, 4),
-    ours('homeGate', [['tank', 22], ['rifles', 22], ['scout', 12], ['artillery', 8]], 2, -2),
-    guards('centre', [['raider', 12], ['zealots', 16], ['ravager', 9]]),
-    guards('enemyGate', [['ravager', 11], ['zealots', 14], ['mortar', 4]], -4, 4),
+    ours('homeGate', [['tank', 25], ['rifles', 22], ['rockets', 10], ['medics', 4], ['scout', 10], ['artillery', 8]], 2, -2),
+    guards('centre', [['raider', 12], ['zealots', 13], ['slingers', 4], ['ravager', 9]]),
+    guards('enemyGate', [['ravager', 11], ['zealots', 11], ['slingers', 4], ['mortar', 4]], -4, 4),
     guards('north', [['ravager', 7], ['zealots', 10]], -3, 5), guards('east', [['ravager', 7], ['zealots', 10]], -4, 4),
     guards('enemy', [['colossus', 1], ['ravager', 14], ['zealots', 17], ['mortar', 5]], -6, 6),
   ],
   raids: [
-    { cue: { at: 60 }, every: 60, grow: 0.08, from: 'enemyGate', units: [['raider', 9], ['zealots', 12]] },
-    { cue: { at: 100 }, every: 90, grow: 0.08, from: 'enemy', units: [['ravager', 9], ['mortar', 3]] },
+    { cue: { at: 75 }, every: 75, grow: 0.05, from: 'enemyGate', units: [['raider', 8], ['zealots', 10]] },
+    { cue: { at: 110 }, every: 110, grow: 0.05, from: 'enemy', units: [['ravager', 8], ['mortar', 2]] },
+    { cue: { at: 80 }, every: 130, from: 'enemy', units: [['wasp', 2]] },
   ],
   stages: [{ type: 'destroyAll', text: 'Drive the Ascendancy off the plain' }],
   victory: 'The plain is quiet from one end to the other.',
+};
+
+/** Two submarine fleets on the sea floor. */
+export const SEA_SKIRMISH: Mission = {
+  id: 'open-sea', title: 'Underwater battle', world: 'Hale', biome: 'deep', seed: 17, energy: 6000,
+  briefing: [],
+  buildings: [
+    ...SEA_BASE, site(PLAYER, 'dock', 'home', 2, 9), site(PLAYER, 'battery', 'home', 10, 1),
+    ...seaCamp('enemy', 3), site(ENEMY, 'grotto', 'enemy', 5, 8), site(ENEMY, 'depot', 'enemy', 7, -2), ...seaCamp('enemyGate'), ...seaCamp('north', 1), ...seaCamp('east', 1),
+  ],
+  forces: [
+    ours('home', [['harvester', 4]], 9, 4),
+    ours('homeGate', [['manta', 8], ['barracuda', 18], ['seawolf', 5]], 2, -2),
+    guards('centre', [['eel', 12], ['lurker', 8]]),
+    guards('enemyGate', [['lurker', 9], ['eel', 8]], -4, 4),
+    guards('north', [['lurker', 5], ['eel', 6]], -3, 5), guards('east', [['lurker', 5], ['eel', 6]], -4, 4),
+    guards('enemy', [['kraken', 1], ['lurker', 12], ['eel', 8]], -6, 6),
+  ],
+  raids: [
+    { cue: { at: 60 }, every: 60, grow: 0.08, from: 'enemyGate', units: [['eel', 8], ['lurker', 3]] },
+    { cue: { at: 100 }, every: 95, grow: 0.08, from: 'enemy', units: [['lurker', 8]] },
+  ],
+  stages: [{ type: 'destroyAll', text: 'Sink the Ascendancy fleet and its yards' }],
+  victory: 'The silt settles. Something small and curious swims through the wreck of the Kraken and decides to stay.',
 };

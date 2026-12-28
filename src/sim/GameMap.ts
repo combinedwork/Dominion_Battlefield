@@ -3,8 +3,8 @@ import type { Vec } from '../core/vec';
 
 export const Terrain = { Ground: 0, Rock: 1, Water: 2, Plate: 3 } as const;
 export type TerrainType = (typeof Terrain)[keyof typeof Terrain];
-/** Green coast, volcanic ash and frozen moon. Decides the look and how much is under water, lava or ice melt. */
-export type Biome = 'green' | 'ash' | 'ice';
+/** Green coast, volcanic ash, frozen moon and the sea floor. Decides the look and how much is under water, lava or ice melt. */
+export type Biome = 'green' | 'ash' | 'ice' | 'deep';
 
 /** Terrain, crystal deposits and building occupancy for a square map. */
 export class GameMap {
@@ -109,7 +109,7 @@ export function generateMap(size: number, seed: number, biome: Biome = 'green'):
   ) as Record<Place, Vec>;
   // Feature size stays proportionate on smaller maps.
   const f = 160 / size;
-  const wet = { green: 0.62, ash: 0.63, ice: 0.65 }[biome];
+  const wet = { green: 0.62, ash: 0.63, ice: 0.65, deep: 2 }[biome];
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {

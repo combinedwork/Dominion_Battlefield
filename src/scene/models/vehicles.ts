@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { UnitKind } from '../../config/definitions';
+import * as craft from './craft';
 import { ModelBuilder } from './ModelBuilder';
 import type { Model, Section } from './ModelBuilder';
 
@@ -272,7 +273,7 @@ function colossus(): Design {
 }
 
 /** Five troopers in loose order, split in two halves that step alternately. */
-function squad(c: Livery, seed: number): Design {
+function squad(c: Livery, seed: number, gear: 'rifle' | 'launcher' | 'medic' = 'rifle'): Design {
   const spots = [[0, 1.6], [-1.5, 0.5], [1.5, 0.3], [-0.8, -1.4], [0.9, -1.6]];
   const half = (pick: (i: number) => boolean, s: number): ModelBuilder => {
     const b = builder(s);
@@ -282,11 +283,16 @@ function squad(c: Livery, seed: number): Design {
         b.box(x + k * 0.17, 0.48, z + k * 0.16, 0.24, 0.96, 0.28, c.dark, 1.1);
         b.box(x + k * 0.42, 1.38, z + 0.14, 0.2, 0.66, 0.3, c.hull);
       }
-      b.box(x, 1.38, z, 0.66, 0.86, 0.42, c.light, 1.12);
-      b.box(x, 1.42, z - 0.32, 0.5, 0.62, 0.26, c.mark);
+      const medic = gear === 'medic';
+      b.box(x, 1.38, z, 0.66, 0.86, 0.42, medic ? 0xf0f2f0 : c.light, 1.12);
+      b.box(x, 1.42, z - 0.34, medic ? 0.72 : 0.5, medic ? 0.8 : 0.62, medic ? 0.36 : 0.26, medic ? 0xf0f2f0 : c.mark);
+      if (medic) for (const [w, h] of [[0.5, 0.16], [0.16, 0.5]]) b.strip(x, 1.46, z - 0.54, w, h, 0.05, 0x3fe07a, 2.4);
       b.add(new THREE.SphereGeometry(0.25, 8, 6), new THREE.Matrix4().makeTranslation(x, 2.04, z), c.hull);
       b.strip(x, 2.05, z + 0.2, 0.3, 0.1, 0.12, c.glow, 2.4);
-      b.box(x + 0.2, 1.42, z + 0.62, 0.13, 0.18, 1.25, 0x202327);
+      if (gear === 'launcher') {
+        b.tube(x + 0.4, 1.98, z + 0.2, 0.19, 0.19, 2.2, 0x2a2f33, false, 9);
+        b.tube(x + 0.4, 1.98, z + 1.35, 0.16, 0.03, 0.4, c.mark, false, 9);
+      } else b.box(x + 0.2, 1.42, z + 0.62, 0.13, 0.18, medic ? 0.7 : 1.25, 0x202327);
     });
     return b;
   };
@@ -296,4 +302,7 @@ function squad(c: Livery, seed: number): Design {
 export const createVehicles = (): Record<UnitKind, Design> => ({
   tank: tank(), scout: scout(), artillery: artillery(UNION, 5), harvester: harvester(), crawler: crawler(), rifles: squad(UNION, 21),
   raider: raider(), ravager: ravager(), mortar: artillery(ASCENDANCY, 7), colossus: colossus(), zealots: squad(ASCENDANCY, 23),
+  rockets: squad(UNION, 25, 'launcher'), medics: squad(UNION, 27, 'medic'), slingers: squad(ASCENDANCY, 29, 'launcher'),
+  jet: craft.jet(), bomber: craft.bomber(), wasp: craft.wasp(),
+  manta: craft.manta(), barracuda: craft.barracuda(), seawolf: craft.seawolf(), eel: craft.eel(), lurker: craft.lurker(), kraken: craft.kraken(),
 });
