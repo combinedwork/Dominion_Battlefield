@@ -1,8 +1,10 @@
 import { fbm, hash2 } from '../core/noise';
-import type { Vec } from '../core/iso';
+import type { Vec } from '../core/vec';
 
 export const Terrain = { Ground: 0, Rock: 1, Water: 2, Plate: 3 } as const;
 export type TerrainType = (typeof Terrain)[keyof typeof Terrain];
+/** Green coast, volcanic ash and frozen moon. Decides the look and how much is under water, lava or ice melt. */
+export type Biome = 'green' | 'ash' | 'ice';
 
 /** Terrain, crystal deposits and building occupancy for a square map. */
 export class GameMap {
@@ -12,6 +14,8 @@ export class GameMap {
   /** Remaining energy per tile. */
   readonly crystals: Float32Array;
   readonly crystalsMax: Float32Array;
+  /** Goes up whenever a building appears or disappears, so cached routes know they are stale. */
+  version = 0;
 
   constructor(readonly size: number) {
     this.terrain = new Uint8Array(size * size);
@@ -42,6 +46,7 @@ export class GameMap {
 
   setOccupied(tx: number, ty: number, w: number, h: number, id: number): void {
     for (let y = ty; y < ty + h; y++) for (let x = tx; x < tx + w; x++) this.occupied[this.index(x, y)] = id;
+    this.version++;
   }
 
   /** Nearest passable tile to (x, y) by ring search; ties go to the tile closest to `from`. */
@@ -68,62 +73,85 @@ export class GameMap {
   }
 }
 
+/** Named places every map has, as fractions of its width and height. */
+export const PLACES = {
+  home: [0.15, 0.85],
+  homeGate: [0.33, 0.67],
+  west: [0.16, 0.5],
+  south: [0.5, 0.84],
+  centre: [0.5, 0.5],
+  northWest: [0.22, 0.2],
+  southEast: [0.8, 0.78],
+  north: [0.5, 0.16],
+  east: [0.84, 0.5],
+  enemyGate: [0.67, 0.33],
+  enemy: [0.85, 0.15],
+} as const;
+export type Place = keyof typeof PLACES;
+
+/** Carved roads. Three separate routes join the two bases, with links between them. */
+const ROADS: [Place, Place][] = [
+  ['home', 'homeGate'], ['homeGate', 'centre'], ['centre', 'enemyGate'], ['enemyGate', 'enemy'],
+  ['home', 'west'], ['west', 'northWest'], ['northWest', 'north'], ['north', 'enemy'],
+  ['home', 'south'], ['south', 'southEast'], ['southEast', 'east'], ['east', 'enemy'],
+  ['west', 'centre'], ['centre', 'east'], ['south', 'centre'], ['centre', 'north'],
+];
+
 export interface MapLayout {
   map: GameMap;
-  playerBase: Vec;
-  enemyBase: Vec;
-  centre: Vec;
+  places: Record<Place, Vec>;
 }
 
-/** Player base on the screen's left, enemy on the right, connected by three carved lanes. */
-export function generateMap(size: number, seed: number): MapLayout {
+export function generateMap(size: number, seed: number, biome: Biome = 'green'): MapLayout {
   const map = new GameMap(size);
-  const at = (fx: number, fy: number): Vec => ({ x: Math.round(fx * size), y: Math.round(fy * size) });
-  const playerBase = at(0.21, 0.79);
-  const enemyBase = at(0.79, 0.21);
-  const centre = at(0.5, 0.5);
-  const north = at(0.27, 0.27);
-  const south = at(0.73, 0.73);
+  const places = Object.fromEntries(
+    Object.entries(PLACES).map(([name, [fx, fy]]) => [name, { x: Math.round(fx * size), y: Math.round(fy * size) }]),
+  ) as Record<Place, Vec>;
+  // Feature size stays proportionate on smaller maps.
+  const f = 160 / size;
+  const wet = { green: 0.62, ash: 0.63, ice: 0.65 }[biome];
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const edge = Math.min(x, y, size - 1 - x, size - 1 - y);
-      const rock = fbm(x * 0.13, y * 0.13, seed);
-      const water = fbm(x * 0.09 + 50, y * 0.09, seed + 91);
+      const rock = fbm(x * 0.062 * f, y * 0.062 * f, seed);
+      const water = fbm(x * 0.045 * f + 50, y * 0.045 * f, seed + 91);
       let t: TerrainType = Terrain.Ground;
-      if (water > 0.62) t = Terrain.Water;
-      if (rock > 0.59 || edge < 1 || (edge < 3 && rock > 0.47)) t = Terrain.Rock;
+      if (water > wet) t = Terrain.Water;
+      if (rock > 0.565 || edge < 2 || (edge < 5 && rock > 0.45)) t = Terrain.Rock;
       map.terrain[map.index(x, y)] = t;
     }
   }
 
   const clearDisc = (c: Vec, r: number, to: TerrainType = Terrain.Ground): void => {
-    for (let y = Math.floor(c.y - r); y <= c.y + r; y++) {
-      for (let x = Math.floor(c.x - r); x <= c.x + r; x++) {
-        const wobble = (hash2(x, y, seed + 5) - 0.5) * 1.6;
-        if (x > 0 && y > 0 && x < size - 1 && y < size - 1 && Math.hypot(x - c.x, y - c.y) + wobble <= r) {
+    for (let y = Math.floor(c.y - r - 2); y <= c.y + r + 2; y++) {
+      for (let x = Math.floor(c.x - r - 2); x <= c.x + r + 2; x++) {
+        const wobble = (fbm(x * 0.3, y * 0.3, seed + 5, 2) - 0.5) * 5;
+        if (x > 1 && y > 1 && x < size - 2 && y < size - 2 && Math.hypot(x - c.x, y - c.y) + wobble <= r) {
           map.terrain[map.index(x, y)] = to;
         }
       }
     }
   };
-  const carve = (a: Vec, b: Vec, r: number): void => {
-    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+  const scale = size / 160;
+  const wide = 2.2 + 2 * scale;
+  ROADS.forEach(([from, to], k) => {
+    const a = places[from];
+    const b = places[to];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const bend = (hash2(k, seed, 8) - 0.5) * length * 0.28;
+    const steps = Math.ceil(length);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const bend = Math.sin(t * Math.PI * 2) * 2.5;
-      clearDisc({ x: a.x + (b.x - a.x) * t + bend, y: a.y + (b.y - a.y) * t + bend }, r);
+      const off = Math.sin(t * Math.PI) * bend;
+      clearDisc({ x: a.x + (b.x - a.x) * t - ((b.y - a.y) / length) * off, y: a.y + (b.y - a.y) * t + ((b.x - a.x) / length) * off }, wide);
     }
-  };
-  clearDisc(playerBase, 10);
-  clearDisc(enemyBase, 9);
-  for (const hub of [centre, north, south]) {
-    clearDisc(hub, 5);
-    carve(playerBase, hub, 2.6);
-    carve(hub, enemyBase, 2.6);
+  });
+  for (const [name, p] of Object.entries(places)) {
+    clearDisc(p, (name === 'home' || name === 'enemy' ? 16 : name === 'centre' ? 13 : 10) * scale);
   }
-  clearDisc(playerBase, 3.6, Terrain.Plate);
-  clearDisc(enemyBase, 3.6, Terrain.Plate);
+  clearDisc(places.home, 7 * scale, Terrain.Plate);
+  clearDisc(places.enemy, 7 * scale, Terrain.Plate);
 
   const field = (c: Vec, r: number, richness: number): void => {
     for (let y = Math.floor(c.y - r); y <= c.y + r; y++) {
@@ -131,17 +159,30 @@ export function generateMap(size: number, seed: number): MapLayout {
         if (!map.inBounds(x, y)) continue;
         const d = Math.hypot(x - c.x, y - c.y) / r;
         const i = map.index(x, y);
-        if (d > 1 || map.terrain[i] !== Terrain.Ground || hash2(x, y, seed + 33) < d * 0.75) continue;
-        map.crystals[i] = map.crystalsMax[i] = Math.round((450 + 350 * (1 - d)) * richness);
+        if (d > 1 || map.terrain[i] !== Terrain.Ground || hash2(x, y, seed + 33) < d * 0.7) continue;
+        map.crystals[i] = map.crystalsMax[i] = Math.round((520 + 400 * (1 - d)) * richness);
       }
     }
   };
-  field({ x: playerBase.x + 8, y: playerBase.y + 3 }, 3, 1);
-  field({ x: playerBase.x - 5, y: playerBase.y - 9 }, 2.4, 1);
-  field({ x: enemyBase.x - 7, y: enemyBase.y - 4 }, 3, 1);
-  field(centre, 3.4, 1.6);
-  field(north, 3, 1.2);
-  field(south, 3, 1.2);
-
-  return { map, playerBase, enemyBase, centre };
+  const near = (p: Vec, dx: number, dy: number): Vec => ({ x: p.x + dx * scale, y: p.y + dy * scale });
+  field(near(places.home, 11, 5), 3.4, 1.2);
+  field(near(places.home, -4, -12), 3.2, 1.2);
+  field(near(places.enemy, -11, -5), 3.4, 1);
+  for (const p of ['west', 'south', 'northWest', 'southEast', 'north', 'east'] as const) field(near(places[p], 4, -4), 3.4, 1.4);
+  field(near(places.centre, -5, 6), 3.6, 1.8);
+  // Drop anything that fell into a pocket no harvester could reach.
+  const reached = new Uint8Array(size * size);
+  const open = [map.index(places.home.x, places.home.y)];
+  reached[open[0]] = 1;
+  for (let i = open.pop(); i !== undefined; i = open.pop()) {
+    for (const n of [i - 1, i + 1, i - size, i + size]) {
+      if (reached[n] || !map.passable(n % size, Math.floor(n / size))) continue;
+      reached[n] = 1;
+      open.push(n);
+    }
+  }
+  map.crystals.forEach((_, i) => {
+    if (!reached[i]) map.crystals[i] = map.crystalsMax[i] = 0;
+  });
+  return { map, places };
 }

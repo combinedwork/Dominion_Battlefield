@@ -1,5 +1,4 @@
 import type { GameClient } from '../app/GameClient';
-import { SYSTEM_NAME, THEATRES } from '../fleet/system';
 import { Sound } from './Sound';
 import { CAMPAIGN } from '../story/campaign';
 
@@ -15,21 +14,21 @@ export function Title({ client }: { client: GameClient }) {
   return (
     <main className="menu front">
       <h1>Project Dominion</h1>
-      <p>The relay at Cinder has gone quiet, and somebody is coming home to {SYSTEM_NAME}.</p>
+      <p>The relay at Cinder has gone quiet, and somebody is coming home.</p>
       <nav>
         <button className="call" onClick={() => client.brief(CAMPAIGN[at])}>
           {finished ? 'Replay the campaign' : at === 0 ? 'Begin the campaign' : `Continue: ${CAMPAIGN[at].title}`}
         </button>
-        <button className="action" onClick={() => client.skirmish()}>System war, all fleets</button>
+        <button className="action" onClick={() => client.skirmish()}>Open battle</button>
         <Sound client={client} className="action" />
       </nav>
     </main>
   );
 }
 
-/** Mission list beside the briefing for the chosen mission, whose world shows behind. */
+/** Mission list beside the briefing for the chosen mission, whose battlefield shows behind. */
 export function Campaign({ client }: { client: GameClient }) {
-  const { mission } = client.sim;
+  const { mission } = client.world;
   return (
     <main className="menu campaign">
       <nav className="panel missions" aria-label="Missions">
@@ -41,7 +40,7 @@ export function Campaign({ client }: { client: GameClient }) {
                 <i>{i + 1}</i>
                 <span>
                   {client.unlocked(i) ? m.title : 'Locked'}
-                  <small>{THEATRES[m.world].body.name}{client.done.has(m.id) && ', complete'}</small>
+                  <small>{m.world}{client.done.has(m.id) && ', complete'}</small>
                 </span>
               </button>
             </li>
@@ -57,7 +56,7 @@ export function Campaign({ client }: { client: GameClient }) {
         <h3>Objectives</h3>
         <ul>
           {mission.stages.map((s) => <li key={s.text}>{s.text}</li>)}
-          {mission.protect?.map((name) => <li key={name}>Keep {name.replace('UNS ', '')} alive</li>)}
+          {mission.protect?.map((name) => <li key={name}>Protect {name.replace(/^The /, 'the ')}</li>)}
         </ul>
         <button className="call" onClick={() => client.begin()}>Launch mission</button>
       </article>

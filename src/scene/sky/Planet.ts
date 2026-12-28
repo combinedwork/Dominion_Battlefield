@@ -1,8 +1,17 @@
 import * as THREE from 'three';
-import type { BodyDef } from '../../fleet/system';
 import { bakeCube } from '../bakeCube';
 import { NOISE } from '../glsl';
 import { CLOUDS, SURFACES } from './surfaces';
+import type { BodyType } from './surfaces';
+
+export interface BodyDef {
+  type: BodyType;
+  radius: number;
+  position: { x: number; y: number; z: number };
+  /** Radians per second. */
+  spin: number;
+  rings?: boolean;
+}
 
 const ATMOSPHERE: Record<BodyDef['type'], { colour: [number, number, number]; strength: number; height: number }> = {
   terran: { colour: [0.27, 0.56, 1.0], strength: 1, height: 0.055 },
@@ -44,7 +53,7 @@ export class Planet {
   private cloudSpin = { value: new THREE.Matrix3() };
   private rotation = new THREE.Matrix4();
 
-  constructor(readonly body: BodyDef, textures: PlanetTextures, sunPosition: THREE.Vector3) {
+  constructor(readonly body: BodyDef, textures: PlanetTextures, sunDirection: THREE.Vector3) {
     const { x, y, z } = body.position;
     this.group.position.set(x, y, z);
     const air = ATMOSPHERE[body.type];
@@ -56,7 +65,7 @@ export class Planet {
       cloudSpin: this.cloudSpin,
       centre: { value: this.group.position },
       radius: { value: body.radius },
-      sunDir: { value: sunPosition.clone().sub(this.group.position).normalize() },
+      sunDir: { value: sunDirection },
       airColour: { value: new THREE.Color(...air.colour) },
       airStrength: { value: air.strength },
       airHeight: { value: air.height },

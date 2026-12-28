@@ -1,26 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BUILDINGS, ENEMY, PLAYER, RULES, UNITS } from '../src/config/definitions';
+import { BUILDINGS, ENEMY, PLAYER, UNITS } from '../src/config/definitions';
 import { commands } from '../src/sim/commands';
 import type { BuildingKind } from '../src/config/definitions';
 import type { Building } from '../src/sim/entities';
 import { World } from '../src/sim/World';
-import { run } from './helpers';
+import { FIELD, placeAnywhere as place, run } from './helpers';
 
 let world: World;
 beforeEach(() => {
-  world = new World();
-  world.director.nextWaveIn = Infinity;
+  world = new World(FIELD, 64);
 });
 
 const own = (kind: string) => world.units(PLAYER).filter((u) => u.kind === kind);
 
 function placeAnywhere(kind: BuildingKind): Building {
-  for (let y = 0; y < world.map.size; y++) {
-    for (let x = 0; x < world.map.size; x++) {
-      if (commands.checkPlacement(world, kind, x, y).ok) return commands.placeBuilding(world, kind, x, y)!;
-    }
-  }
-  throw new Error(`no room for ${kind}`);
+  const b = place(world, kind);
+  if (!b) throw new Error(`no room for ${kind}`);
+  return b;
 }
 
 describe('movement', () => {
@@ -48,7 +44,7 @@ describe('movement', () => {
   });
 
   it('ignores orders for enemy units', () => {
-    const enemy = world.units(ENEMY).find((u) => u.kind === 'ravager')!;
+    const enemy = world.addUnit('ravager', ENEMY, 40, 24);
     commands.move(world, [enemy.id], { x: 1, y: 1 });
     expect(enemy.order.type).toBe('idle');
   });
@@ -57,13 +53,13 @@ describe('movement', () => {
 describe('economy', () => {
   it('harvests without any player input', () => {
     run(world, 60);
-    expect(world.energy).toBeGreaterThanOrEqual(RULES.startingEnergy + UNITS.harvester.capacity!);
+    expect(world.energy).toBeGreaterThanOrEqual(FIELD.energy + UNITS.harvester.capacity!);
   });
 
   it('keeps several harvesters working at once', () => {
-    for (let i = 0; i < 4; i++) world.startHarvesting(world.addUnit('harvester', PLAYER, world.playerBase.x + 3 + i, world.playerBase.y + 5));
+    for (let i = 0; i < 4; i++) world.startHarvesting(world.addUnit('harvester', PLAYER, world.places.home.x + 3 + i, world.places.home.y + 5));
     run(world, 120);
-    expect(world.energy).toBeGreaterThan(RULES.startingEnergy + 5 * 400 * 2);
+    expect(world.energy).toBeGreaterThan(FIELD.energy + 5 * 400 * 2);
   });
 
   it('never loses or invents energy', () => {
@@ -77,7 +73,7 @@ describe('economy', () => {
 describe('construction and production', () => {
   it('builds a refinery that brings a working harvester', () => {
     const b = placeAnywhere('refinery');
-    expect(world.energy).toBeCloseTo(RULES.startingEnergy - BUILDINGS.refinery.cost);
+    expect(world.energy).toBeCloseTo(FIELD.energy - BUILDINGS.refinery.cost);
     run(world, BUILDINGS.refinery.buildTime + 0.5);
     expect(b.progress).toBe(1);
     expect(b.hp).toBeCloseTo(b.maxHp);
@@ -85,21 +81,23 @@ describe('construction and production', () => {
   });
 
   it('rejects blocked, distant and unaffordable placement', () => {
-    const { x, y } = world.playerBase;
+    const { x, y } = world.places.home;
     expect(commands.placeBuilding(world, 'factory', x, y)).toBeNull();
-    expect(commands.checkPlacement(world, 'factory', world.enemyBase.x, world.enemyBase.y + 4).inRange).toBe(false);
+    expect(commands.checkPlacement(world, 'factory', world.places.enemy.x, world.places.enemy.y + 4).inRange).toBe(false);
     world.energy = 10;
     expect(commands.buildBlocker(world, 'factory')).toBe('Not enough energy');
   });
 
-  it('gates units and turrets behind a factory, then produces to the rally point', () => {
+  it('gates units and turrets behind the buildings they need, then produces to the rally point', () => {
     world.energy = 5000;
     expect(commands.queueUnit(world, 'tank')).toBe(false);
     expect(commands.buildBlocker(world, 'turret')).toMatch(/Needs/);
     const factory = placeAnywhere('factory');
     run(world, BUILDINGS.factory.buildTime + 0.5);
+    placeAnywhere('barracks');
+    run(world, BUILDINGS.barracks.buildTime + 0.5);
     expect(commands.buildBlocker(world, 'turret')).toBeNull();
-    const rally = { x: world.playerBase.x + 5.5, y: world.playerBase.y - 5.5 };
+    const rally = { x: world.places.home.x + 5.5, y: world.places.home.y - 5.5 };
     commands.setRally(world, factory.id, rally);
     expect(commands.queueUnit(world, 'tank')).toBe(true);
     run(world, UNITS.tank.buildTime + 15);
@@ -132,8 +130,8 @@ describe('combat', () => {
   it('wins when the last enemy structure falls and then freezes', () => {
     let victory: boolean | null = null;
     world.events.on('gameOver', (e) => (victory = e.victory));
-    for (let i = 0; i < 16; i++) world.addUnit('tank', PLAYER, world.playerBase.x + 3 + (i % 4), world.playerBase.y - 3 - Math.floor(i / 4));
-    commands.attackMove(world, world.units(PLAYER).map((u) => u.id), world.enemyBase);
+    for (let i = 0; i < 16; i++) world.addUnit('tank', PLAYER, world.places.home.x + 3 + (i % 4), world.places.home.y - 3 - Math.floor(i / 4));
+    commands.attackMove(world, world.units(PLAYER).map((u) => u.id), world.places.enemy);
     run(world, 240, () => world.status !== 'playing');
     // Attack-move ends once nothing is in sight; finish off any leftover towers.
     for (const b of world.buildings(ENEMY)) {
@@ -145,12 +143,5 @@ describe('combat', () => {
     const t = world.time;
     run(world, 1);
     expect(world.time).toBe(t);
-  });
-
-  it('launches waves that eventually defeat an idle commander, but not quickly', () => {
-    world.director.nextWaveIn = RULES.firstWaveAt;
-    const t = run(world, 1500, () => world.status !== 'playing');
-    expect(world.status).toBe('defeat');
-    expect(t).toBeGreaterThan(300);
   });
 });

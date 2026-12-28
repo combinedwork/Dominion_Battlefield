@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { BuildingKind, UnitKind } from '../config/definitions';
-import type { Vec } from '../core/iso';
+import type { Vec } from '../core/vec';
 import { distanceTo } from './entities';
 import type { Building, Unit } from './entities';
 import type { World } from './World';
@@ -23,34 +23,11 @@ const ownBuilding = (world: World, id: number): Building | null => {
   return e?.type === 'building' && e.owner === PLAYER ? e : null;
 };
 
-/** Spreads a group over free tiles around the target so units do not fight for one spot. */
-export function formation(world: World, count: number, target: Vec): Vec[] {
-  const { map } = world;
-  const start = map.nearestPassable(target.x, target.y);
-  if (!start) return [];
-  if (count === 1) {
-    const exact = map.passable(Math.floor(target.x), Math.floor(target.y));
-    return [exact ? { x: target.x, y: target.y } : { x: start.x + 0.5, y: start.y + 0.5 }];
-  }
-  const seen = new Set([map.index(start.x, start.y)]);
-  const open = [start];
-  const out: Vec[] = [];
-  // Flood outwards so every slot is on the same side of any wall as the target.
-  while (open.length && out.length < count) {
-    const t = open.shift()!;
-    out.push({ x: t.x + 0.5, y: t.y + 0.5 });
-    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
-      const i = map.index(t.x + dx, t.y + dy);
-      if (!map.passable(t.x + dx, t.y + dy) || seen.has(i)) continue;
-      seen.add(i);
-      open.push({ x: t.x + dx, y: t.y + dy });
-    }
-  }
-  return out;
-}
-
 function sendGroup(world: World, units: Unit[], target: Vec, type: 'move' | 'attackMove'): void {
-  const slots = formation(world, units.length, target);
+  const { map } = world;
+  const moving = new Set(units);
+  const exact = units.length === 1 && map.passable(Math.floor(target.x), Math.floor(target.y));
+  const slots = exact ? [target] : world.openGround(target, units.length, moving);
   const waiting = [...units];
   for (const slot of slots) {
     let best = 0;
@@ -62,7 +39,8 @@ function sendGroup(world: World, units: Unit[], target: Vec, type: 'move' | 'att
     u.order = { type: type === 'attackMove' && !u.def.weapon ? 'move' : type, x: slot.x, y: slot.y };
     u.targetId = 0;
     u.repaths = 0;
-    world.setPath(u, slot);
+    if (units.length > 4) world.setGroupPath(u, slots[0], slot);
+    else world.setPath(u, slot);
   }
 }
 
@@ -111,7 +89,7 @@ export const commands = {
   /** Why a structure cannot be ordered right now, or null if it can. */
   buildBlocker(world: World, kind: BuildingKind): string | null {
     const def = BUILDINGS[kind];
-    if (def.requires && !world.hasBuilding(PLAYER, def.requires)) return `Needs ${BUILDINGS[def.requires].name}`;
+    if (def.requires && !world.hasBuilding(PLAYER, def.requires)) return `Needs ${BUILDINGS[def.requires].name.split(' ').pop()}`;
     if (world.energy < def.cost) return 'Not enough energy';
     return null;
   },
@@ -152,7 +130,7 @@ export const commands = {
 
   unitBlocker(world: World, kind: UnitKind): string | null {
     const factory = commands.factoryFor(world, kind);
-    if (!factory) return `Needs ${BUILDINGS.factory.name}`;
+    if (!factory) return `Needs ${BUILDINGS[kind === 'rifles' ? 'barracks' : 'factory'].name.split(' ').pop()}`;
     if (factory.queue.length >= RULES.maxQueue) return 'Queue full';
     const queued = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
     if (world.units(PLAYER).length + queued >= RULES.unitCap) return 'Unit limit reached';

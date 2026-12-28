@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** Camera-facing glowing lines, rebuilt every frame: beams, plasma bolts, tracers and order lines. */
+/** Camera-facing glowing lines, rebuilt every frame: beams, bolts and tracers. */
 export class Streaks {
   readonly mesh: THREE.Mesh;
   private a: THREE.InstancedBufferAttribute;

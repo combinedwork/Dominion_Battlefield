@@ -7,7 +7,7 @@ import { createBuffers } from './audio/mixer';
 import { GameClient } from './app/GameClient';
 import { CameraDirector } from './app/CameraDirector';
 import { InputController } from './input/InputController';
-import { SpaceRenderer } from './scene/SpaceRenderer';
+import { GroundRenderer } from './scene/GroundRenderer';
 import { App } from './ui/App';
 
 async function boot(): Promise<void> {
@@ -16,7 +16,7 @@ async function boot(): Promise<void> {
   const bar = loading.querySelector('i')!;
   try {
     const client = new GameClient();
-    const view = new SpaceRenderer(client, document.getElementById('game')!);
+    const view = new GroundRenderer(client, document.getElementById('game')!);
     await view.load((text, fraction) => {
       label.textContent = text;
       bar.style.transform = `scaleX(${fraction})`;
@@ -39,12 +39,12 @@ async function boot(): Promise<void> {
       requestAnimationFrame(loop);
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
-      input.update(dt);
       client.update(dt);
+      director.update(dt);
+      input.update(dt);
       view.frame(dt);
       audio.update(dt, view.rig.distance);
     };
-    director.intro();
     requestAnimationFrame(loop);
     loading.classList.add('done');
     setTimeout(() => loading.remove(), 1200);

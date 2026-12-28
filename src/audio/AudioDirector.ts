@@ -1,22 +1,28 @@
 import type { PerspectiveCamera } from 'three';
 import type { GameClient } from '../app/GameClient';
-import type { ShipEntity } from '../fleet/FleetSim';
-import type { Owner, Vec3, WeaponKind } from '../fleet/system';
-import { toWorld } from '../fleet/vector';
+import { PLAYER } from '../config/definitions';
+import type { Owner, WeaponStyle } from '../config/definitions';
+import type { World } from '../sim/World';
+import { TILE } from '../scene/terrain/Heightfield';
 import { createMixer } from './mixer';
 import type { Buffers, Mixer } from './mixer';
 import type { Mood } from './score';
+import type { SoundName } from './synth';
 
+const GUNS: Record<WeaponStyle, SoundName> = { rifle: 'rifle', bolt: 'bolt', shell: 'cannon', arc: 'mortar', lance: 'lance' };
 /** Ascendancy weapons speak a fourth lower. */
-const pitch = (owner: Owner): number => (owner === 'union' ? 1 : 0.76);
-/** Recent nearby damage that brings the music to full heat. Scales with the ships present, so a skirmish builds like a war. */
-const fierce = (ships: number): number => 5000 + 250 * ships;
+const pitch = (owner: Owner): number => (owner === PLAYER ? 1 : 0.76);
+/** Recent nearby damage that brings the music to full heat. */
+const FIERCE = 2600;
+
+interface Point { x: number; y: number; z: number }
 
 /** Decides what should be heard: turns simulation events and screens into effects and music. */
 export class AudioDirector {
   private ctx: AudioContext | null = null;
   private mixer: Mixer | null = null;
   private fury = 0;
+  private fighting = 0;
   private selected = '';
 
   constructor(private client: GameClient, private camera: PerspectiveCamera, private buffers: Buffers) {
@@ -33,7 +39,14 @@ export class AudioDirector {
     document.addEventListener('click', (e) => {
       if (e.target instanceof Element && e.target.closest('button')) this.mixer?.stage.play('click');
     });
-    this.listen();
+    client.events.on('order', ({ kind }) => this.play(kind));
+    client.events.on('world', () => this.listen(client.world));
+    client.subscribe(() => {
+      const now = [...client.selection].join();
+      if (now && now !== this.selected) this.play('select');
+      this.selected = now;
+    });
+    this.listen(client.world);
   }
 
   /** Once per frame, after the camera has moved. */
@@ -44,21 +57,25 @@ export class AudioDirector {
     const e = this.camera.matrixWorld.elements;
     stage.listener = { position: this.camera.position, right: { x: e[0], y: e[1], z: e[2] }, zoom };
 
-    if (!client.paused) this.fury *= Math.exp(-dt / 9);
-    score.heat = Math.min(1, this.fury / fierce(client.sim.ships.length));
+    if (client.running) {
+      this.fury *= Math.exp(-dt / 9);
+      this.fighting = Math.max(0, this.fighting - dt);
+    }
+    score.heat = Math.min(1, this.fury / FIERCE);
     score.play(this.mood());
     score.update();
 
-    // Engines are heard only right beside a ship.
+    // Engines are heard only from low over the ground.
     let near = 0;
-    if (!client.paused && client.screen === 'play') {
+    if (client.running && client.screen === 'play') {
       const p = this.camera.position;
-      for (const s of client.sim.ships) {
-        const d = Math.hypot(s.position.x - p.x, s.position.y - p.y, s.position.z - p.z);
-        near = Math.max(near, 1 - d / (s.radius * 7));
+      for (const u of client.world.entities.values()) {
+        if (u.type !== 'unit' || u.def.armour === 'soft' || !u.path.length) continue;
+        const at = this.point(u.x, u.y);
+        near = Math.max(near, 1 - Math.hypot(at.x - p.x, p.y, at.z - p.z) / 130);
       }
     }
-    mixer.hum.gain.setTargetAtTime(near * near * 0.3, ctx.currentTime, 0.3);
+    mixer.hum.gain.setTargetAtTime(near * 0.45, ctx.currentTime, 0.3);
   }
 
   private start(): void {
@@ -79,59 +96,45 @@ export class AudioDirector {
   }
 
   private mood(): Mood {
-    const { screen, sim } = this.client;
+    const { screen, world } = this.client;
     if (screen === 'title') return 'title';
-    if (sim.battle === 'engaged') return 'battle';
-    if (sim.battle === 'calm') return 'patrol';
-    // The closing music plays once and then settles; asking for it again must not restart it.
-    return this.ending ?? 'patrol';
-  }
-  private ending: Mood | null = null;
-
-  private listen(): void {
-    const { client } = this;
-    const { events } = client.sim;
-    const play = (...a: Parameters<Mixer['stage']['play']>): void => {
-      if (client.screen === 'play') this.mixer?.stage.play(...a);
-    };
-    const muzzle = (s: ShipEntity, mount: Vec3): Vec3 => {
-      const o = toWorld(mount, s.heading);
-      return { x: s.position.x + o.x, y: s.position.y + o.y, z: s.position.z + o.z };
-    };
-    events.on('beam', ({ source, mount, kind }) => play(kind as Extract<WeaponKind, 'laser' | 'lance'>, { at: muzzle(source, mount), rate: pitch(source.owner) }));
-    events.on('shot', ({ projectile: p }) => play(p.kind, { at: p.position, rate: pitch(p.owner) }));
-    events.on('impact', ({ target, shielded, damage }) => {
-      const near = 1 / (1 + (this.distance(target.position) / 4000) ** 2);
-      this.fury += damage * near;
-      play(shielded ? 'shield' : 'hull', { at: target.position, gain: Math.min(1.2, 0.3 + damage / 250), rate: 1.25 - Math.min(0.5, target.radius / 160) });
-    });
-    events.on('craftLost', ({ index }) => {
-      const { craft } = client.sim;
-      play('pop', { at: { x: craft[index * 3], y: craft[index * 3 + 1], z: craft[index * 3 + 2] } });
-    });
-    events.on('dying', ({ ship }) => ship.radius > 40 && play('groan', { at: ship.position }));
-    events.on('destroyed', ({ ship }) => {
-      this.fury += ship.radius * 12;
-      play(ship.radius > 40 ? 'boom' : 'blast', { at: ship.position });
-    });
-    events.on('jump', ({ ship, from }) => play('jump', { at: from, rate: ship.radius > 40 ? 0.85 : 1.1 }));
-    events.on('warp', ({ ship }) => play('arrive', { at: ship.position, rate: ship.radius > 40 ? 0.8 : 1.1 }));
-    events.on('radio', () => play('radio'));
-    events.on('stage', () => play('stage'));
-    events.on('battle', ({ state }) => {
-      this.fury = state === 'engaged' ? fierce(client.sim.ships.length) * 0.15 : this.fury;
-      this.ending = state === 'victory' || state === 'defeat' ? state : null;
-    });
-    client.events.on('order', ({ kind }) => play(kind));
-    client.subscribe(() => {
-      const now = [...client.selection].join();
-      if (now && now !== this.selected) play('select');
-      this.selected = now;
-    });
+    if (screen === 'play' && world.status !== 'playing') return world.status;
+    return screen === 'play' && this.fighting > 0 ? 'battle' : 'patrol';
   }
 
-  private distance(p: Vec3): number {
-    const c = this.camera.position;
-    return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+  private play(...a: Parameters<Mixer['stage']['play']>): void {
+    if (this.client.screen === 'play') this.mixer?.stage.play(...a);
+  }
+
+  private listen(world: World): void {
+    const { events } = world;
+    this.fury = this.fighting = 0;
+    events.on('shot', ({ projectile: p }) => this.play(GUNS[p.style], { at: this.point(p.x, p.y), rate: pitch(p.owner) }));
+    events.on('impact', ({ x, y, style }) => {
+      if (style === 'arc' || style === 'lance') this.play('pop', { at: this.point(x, y) });
+      else if (style === 'shell') this.play('hit', { at: this.point(x, y) });
+    });
+    events.on('damaged', ({ entity, damage }) => {
+      const at = this.point(entity.x, entity.y);
+      const c = this.camera.position;
+      this.fury += damage / (1 + (Math.hypot(at.x - c.x, at.y - c.y, at.z - c.z) / 420) ** 2);
+      // Battle music holds through short lulls.
+      this.fighting = 14;
+    });
+    events.on('destroyed', ({ entity: e }) => {
+      if (e.type === 'unit' && e.def.armour === 'soft') return;
+      const at = this.point(e.x, e.y);
+      if (e.kind === 'colossus') this.play('groan', { at });
+      this.play(e.type === 'building' || e.kind === 'colossus' ? 'boom' : 'blast', { at, rate: e.def.armour === 'light' ? 1.2 : 1 });
+    });
+    events.on('constructionComplete', ({ building }) => building.owner === PLAYER && this.play('built'));
+    events.on('unitReady', ({ unit }) => unit.owner === PLAYER && this.play('ready'));
+    events.on('radio', () => this.play('radio'));
+    events.on('stage', () => this.play('stage'));
+  }
+
+  private point(x: number, y: number): Point {
+    const half = this.client.world.map.size / 2;
+    return { x: (x - half) * TILE, y: 0, z: (y - half) * TILE };
   }
 }

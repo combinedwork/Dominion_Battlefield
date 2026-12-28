@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PROJECT DOMINION - an original space real-time strategy game for the browser.",
+  "description": "PROJECT DOMINION - an original real-time strategy game for the browser.",
   "engines": {
     "node": ">=22.12"
   },

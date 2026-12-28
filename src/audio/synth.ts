@@ -2,8 +2,8 @@
 import { hash2 } from '../core/noise';
 
 export type SoundName =
-  | 'laser' | 'lance' | 'plasma' | 'flak' | 'pulse' | 'shield' | 'hull' | 'pop' | 'blast' | 'boom' | 'groan'
-  | 'jump' | 'arrive' | 'click' | 'select' | 'move' | 'attack' | 'radio' | 'stage' | 'hum' | 'drum' | 'tick';
+  | 'rifle' | 'bolt' | 'cannon' | 'mortar' | 'lance' | 'hit' | 'pop' | 'blast' | 'boom' | 'groan'
+  | 'built' | 'ready' | 'click' | 'select' | 'move' | 'attack' | 'radio' | 'stage' | 'hum' | 'drum' | 'tick';
 
 const TAU = Math.PI * 2;
 const decay = (t: number, seconds: number): number => Math.exp((-t * 5) / seconds);
@@ -91,20 +91,6 @@ const two = (a: number, b: number, gap: number, life: number): Program => (v) =>
 };
 
 export const RECIPES: Record<SoundName, Recipe> = {
-  laser: {
-    seconds: 0.55, level: 0.8,
-    program: (v) => {
-      const a = v.osc('saw');
-      const b = v.osc('saw');
-      const f = v.low(3);
-      const air = v.band(2);
-      return (t) => {
-        const hz = 210 + 900 * decay(t, 0.3);
-        const tone = f(a(hz) + b(hz * 1.507), 700 + 5200 * decay(t, 0.35));
-        return attack(t, 0.003) * decay(t, 0.55) * (tone * 0.6 + air(v.noise(), 4200) * 0.25);
-      };
-    },
-  },
   lance: {
     seconds: 1.9, level: 0.95,
     program: (v) => {
@@ -121,15 +107,24 @@ export const RECIPES: Record<SoundName, Recipe> = {
       };
     },
   },
-  plasma: {
-    seconds: 0.42, level: 0.75,
+  cannon: {
+    seconds: 1.1, level: 0.85,
     program: (v) => {
       const o = v.osc();
-      const f = v.low(1.6);
-      return (t) => attack(t, 0.004) * decay(t, 0.42) * (o(95 + 430 * decay(t, 0.16)) * 0.8 + f(v.noise(), 300 + 2600 * decay(t, 0.15)) * 0.8);
+      const f = v.low(1);
+      const rail = v.band(3);
+      return (t) => attack(t, 0.001) * Math.tanh(1.5 * (o(46 + 190 * decay(t, 0.09)) * decay(t, 0.6) + f(v.noise(), 240 + 5200 * decay(t, 0.09)) * decay(t, 0.55) + rail(v.noise(), 900 + 3200 * decay(t, 0.3)) * decay(t, 0.3) * 0.3));
     },
   },
-  flak: {
+  mortar: {
+    seconds: 1.6, level: 0.85,
+    program: (v) => {
+      const o = v.osc();
+      const f = v.low(1.4);
+      return (t) => attack(t, 0.002) * Math.tanh(1.4 * (o(36 + 95 * decay(t, 0.18)) * decay(t, 1.1) + f(v.noise(), 130 + 1500 * decay(t, 0.12)) * decay(t, 1.2)));
+    },
+  },
+  rifle: {
     seconds: 0.2, level: 0.6,
     program: (v) => {
       const o = v.osc();
@@ -137,7 +132,7 @@ export const RECIPES: Record<SoundName, Recipe> = {
       return (t) => attack(t, 0.001) * (f(v.noise(), 500 + 4200 * decay(t, 0.05)) * decay(t, 0.14) + o(80 + 170 * decay(t, 0.05)) * decay(t, 0.2) * 0.7);
     },
   },
-  pulse: {
+  bolt: {
     seconds: 0.16, level: 0.5,
     program: (v) => {
       const o = v.osc('saw');
@@ -145,15 +140,7 @@ export const RECIPES: Record<SoundName, Recipe> = {
       return (t) => attack(t, 0.002) * decay(t, 0.16) * f(o(520 + 1500 * decay(t, 0.08)), 3600);
     },
   },
-  shield: {
-    seconds: 0.9, level: 0.6,
-    program: (v) => {
-      const ring = bell([[212, 0.8, 0.9], [337, 0.6, 0.7], [523, 0.4, 0.5], [871, 0.25, 0.35], [1409, 0.14, 0.2]])(v);
-      const wash = v.band(1.4);
-      return (t) => ring(t) + wash(v.noise(), 700 + 2500 * decay(t, 0.4)) * decay(t, 0.45) * 0.5;
-    },
-  },
-  hull: {
+  hit: {
     seconds: 0.6, level: 0.75,
     program: (v) => {
       const clank = bell([[147, 0.5, 0.4], [391, 0.35, 0.25], [688, 0.22, 0.15], [1130, 0.14, 0.1]])(v);
@@ -165,7 +152,7 @@ export const RECIPES: Record<SoundName, Recipe> = {
   blast: { seconds: 2.4, level: 0.9, program: explosion(2.4, 82, 3000) },
   boom: { seconds: 6, level: 1, program: explosion(6, 58, 2600) },
   groan: {
-    // A dying capital ship: bending metal over a rising rumble.
+    // A falling Colossus: bending metal over a rising rumble.
     seconds: 3.6, level: 0.75,
     program: (v) => {
       const a = v.osc('saw');
@@ -180,28 +167,8 @@ export const RECIPES: Record<SoundName, Recipe> = {
       };
     },
   },
-  jump: {
-    seconds: 1.8, level: 0.85,
-    program: (v) => {
-      const o = v.osc();
-      const w = v.band(2);
-      const boom = v.osc();
-      return (t) => {
-        const rise = Math.min(1, t / 0.7);
-        const up = t < 0.7 ? rise * rise * (o(70 + 1100 * rise ** 3) * 0.5 + w(v.noise(), 300 + 4000 * rise ** 2) * 0.8) : 0;
-        const after = t - 0.7;
-        return up + (after > 0 ? boom(32 + 90 * decay(after, 0.3)) * attack(after, 0.004) * decay(after, 1.1) * 1.3 + w(v.noise(), 1600) * decay(after, 0.8) * 0.4 : 0);
-      };
-    },
-  },
-  arrive: {
-    seconds: 1.7, level: 0.85,
-    program: (v) => {
-      const w = v.band(1.5);
-      const boom = v.osc();
-      return (t) => attack(t, 0.02) * (w(v.noise(), 260 + 5000 * decay(t, 0.6)) * decay(t, 1) * 0.9 + boom(34 + 110 * decay(t, 0.25)) * decay(t, 1.7) * 1.2);
-    },
-  },
+  built: { seconds: 1.1, level: 0.5, program: bell([[196, 0.5, 0.5], [392, 0.5, 0.9], [587.3, 0.35, 1.0], [1180, 0.12, 0.3]]) },
+  ready: { seconds: 0.36, level: 0.4, program: two(587, 784, 0.1, 0.24) },
   click: { seconds: 0.07, level: 0.35, program: bell([[1250, 0.6, 0.05], [2480, 0.3, 0.03]]) },
   select: { seconds: 0.12, level: 0.35, program: bell([[880, 0.6, 0.1], [1320, 0.3, 0.07]]) },
   move: { seconds: 0.3, level: 0.4, program: two(587, 880, 0.07, 0.18) },

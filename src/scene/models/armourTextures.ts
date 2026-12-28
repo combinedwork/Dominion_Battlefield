@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise';
 
-/** World units covered by one repeat of the panel texture. */
-export const PANEL_TILE = 26;
-
-export interface HullTextures {
+export interface ArmourTextures {
   map: THREE.Texture;
   normalMap: THREE.Texture;
   roughnessMap: THREE.Texture;
@@ -12,7 +9,7 @@ export interface HullTextures {
 }
 
 /** Tileable armour plating: nested panels with seams, wear, and lit windows. */
-export function createHullTextures(size = 1024): HullTextures {
+export function createArmourTextures(size = 1024): ArmourTextures {
   const n = size * size;
   const height = new Float32Array(n).fill(0);
   const tone = new Float32Array(n).fill(1);

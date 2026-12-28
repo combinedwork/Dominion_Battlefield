@@ -2,19 +2,18 @@ import type { SoundName } from './synth';
 
 /** Loudness, closest repeat in seconds, voices at once, and the distance at which it is clearly heard. */
 const MIX: Record<SoundName, { gain: number; gap: number; voices: number; reach: number }> = {
-  laser: { gain: 0.32, gap: 0.05, voices: 5, reach: 420 },
-  lance: { gain: 0.7, gap: 0.15, voices: 4, reach: 800 },
-  plasma: { gain: 0.3, gap: 0.05, voices: 7, reach: 360 },
-  flak: { gain: 0.2, gap: 0.05, voices: 5, reach: 240 },
-  pulse: { gain: 0.14, gap: 0.06, voices: 5, reach: 200 },
-  shield: { gain: 0.3, gap: 0.08, voices: 5, reach: 380 },
-  hull: { gain: 0.36, gap: 0.08, voices: 5, reach: 380 },
-  pop: { gain: 0.36, gap: 0.07, voices: 4, reach: 340 },
-  blast: { gain: 0.8, gap: 0.1, voices: 4, reach: 900 },
-  boom: { gain: 1.1, gap: 0.2, voices: 3, reach: 1700 },
-  groan: { gain: 0.5, gap: 0.3, voices: 2, reach: 420 },
-  jump: { gain: 0.5, gap: 0.14, voices: 5, reach: 700 },
-  arrive: { gain: 0.55, gap: 0.14, voices: 5, reach: 900 },
+  rifle: { gain: 0.16, gap: 0.045, voices: 6, reach: 90 },
+  bolt: { gain: 0.13, gap: 0.05, voices: 5, reach: 110 },
+  cannon: { gain: 0.42, gap: 0.05, voices: 7, reach: 190 },
+  mortar: { gain: 0.5, gap: 0.1, voices: 4, reach: 240 },
+  lance: { gain: 0.8, gap: 0.2, voices: 2, reach: 420 },
+  hit: { gain: 0.3, gap: 0.07, voices: 5, reach: 130 },
+  pop: { gain: 0.42, gap: 0.06, voices: 5, reach: 190 },
+  blast: { gain: 0.8, gap: 0.1, voices: 4, reach: 300 },
+  boom: { gain: 1.1, gap: 0.25, voices: 3, reach: 620 },
+  groan: { gain: 0.6, gap: 0.3, voices: 1, reach: 420 },
+  built: { gain: 0.45, gap: 0.2, voices: 2, reach: 0 },
+  ready: { gain: 0.32, gap: 0.3, voices: 1, reach: 0 },
   click: { gain: 0.4, gap: 0.03, voices: 2, reach: 0 },
   select: { gain: 0.35, gap: 0.05, voices: 2, reach: 0 },
   move: { gain: 0.45, gap: 0.05, voices: 2, reach: 0 },
@@ -46,17 +45,17 @@ export function hear(at: Vector, listener: Listener, reach: number): { gain: num
   const z = at.z - p.z;
   const d = Math.hypot(x, y, z);
   // Pulling back to command a battle should quieten it, not silence it.
-  const near = reach + Math.min(zoom, 2500) * 0.35;
+  const near = reach + Math.min(zoom, 800) * 0.35;
   return {
     gain: (near / (near + d)) ** 1.6,
     pan: d > 1 ? ((x * r.x + y * r.y + z * r.z) / d) * 0.8 : 0,
-    cutoff: 700 + 17000 * Math.exp(-d / 1800),
+    cutoff: 700 + 17000 * Math.exp(-d / 420),
   };
 }
 
-/** Plays effects, placed in space, and keeps a big battle from becoming a wall of noise. */
+/** Plays effects, placed around the camera, and keeps a big battle from becoming a wall of noise. */
 export class SoundStage {
-  listener: Listener = { position: { x: 0, y: 0, z: 0 }, right: { x: 1, y: 0, z: 0 }, zoom: 500 };
+  listener: Listener = { position: { x: 0, y: 0, z: 0 }, right: { x: 1, y: 0, z: 0 }, zoom: 200 };
   private last = new Map<SoundName, number>();
   private playing = new Map<SoundName, number>();
 

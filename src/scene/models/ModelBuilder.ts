@@ -1,26 +1,10 @@
 import * as THREE from 'three';
 import { hash2 } from '../../core/noise';
-import { PANEL_TILE } from './hullTextures';
 
-export interface Engine {
-  x: number;
-  y: number;
-  z: number;
-  radius: number;
-}
-export interface NavLight {
-  x: number;
-  y: number;
-  z: number;
-  colour: number;
-  size: number;
-}
-/** Everything needed to draw one class of vessel: two meshes plus light and engine positions. */
-export interface ShipModel {
-  hull: THREE.BufferGeometry;
+/** Two meshes: armour lit by the sun, and parts that glow on their own. */
+export interface Model {
+  solid: THREE.BufferGeometry;
   glow: THREE.BufferGeometry;
-  engines: Engine[];
-  lights: NavLight[];
 }
 
 /** Cross-section of a hull at station z: half-width at the waist, plus narrower top and bottom decks. */
@@ -39,21 +23,20 @@ export interface Section {
 type Range = [start: number, end: number];
 
 /**
- * Assembles ships from lofted hulls and mechanical detail. Forward is +z, up is +y.
+ * Assembles vehicles and buildings from lofted hulls and mechanical detail. Forward is +z, up is +y.
  * Geometry is flat-shaded, box-projected for the shared panel texture and merged into two buffers.
  */
-export class HullBuilder {
+export class ModelBuilder {
   private position: number[] = [];
   private normal: number[] = [];
   private uv: number[] = [];
   private colour: number[] = [];
   private glowPosition: number[] = [];
   private glowColour: number[] = [];
-  readonly engines: Engine[] = [];
-  readonly lights: NavLight[] = [];
   private serial = 0;
 
-  constructor(private seed: number) {}
+  /** `panel` is how many metres one repeat of the armour texture covers. */
+  constructor(private seed: number, private panel: number) {}
 
   private rnd(): number {
     return hash2(this.seed, this.serial++, 101);
@@ -71,7 +54,7 @@ export class HullBuilder {
       this.normal.push(n.x, n.y, n.z);
       this.colour.push(col.r, col.g, col.b);
       const [u, v] = ay >= ax && ay >= az ? [p.z, p.x] : ax >= az ? [p.z, p.y] : [p.x, p.y];
-      this.uv.push(u / PANEL_TILE, v / PANEL_TILE);
+      this.uv.push(u / this.panel, v / this.panel);
     }
   }
 
@@ -171,44 +154,9 @@ export class HullBuilder {
     this.add(new THREE.CylinderGeometry(r1, r0, length, sides), m, colour);
   }
 
-  /** Nozzle bell with an incandescent throat; also registers the engine for plumes and lighting. */
-  engine(x: number, y: number, z: number, radius: number, colour: number, metal: number): void {
-    const back = new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-    this.add(new THREE.CylinderGeometry(radius * 0.86, radius * 1.12, radius * 1.5, 20, 1, true), back, metal);
-    // Inner wall, seen from behind.
-    const inner = new THREE.CylinderGeometry(radius * 0.7, radius * 1.0, radius * 1.5, 20, 1, true).toNonIndexed();
-    const p = inner.getAttribute('position');
-    for (let i = 0; i < p.count; i += 3) {
-      const [ax, ay, az] = [p.getX(i), p.getY(i), p.getZ(i)];
-      p.setXYZ(i, p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1));
-      p.setXYZ(i + 1, ax, ay, az);
-    }
-    this.addGlow(inner, back, colour, 0.5);
-    this.add(new THREE.TorusGeometry(radius * 1.06, radius * 0.1, 6, 20), new THREE.Matrix4().makeTranslation(x, y, z - radius * 0.72), metal);
-    const disc = new THREE.Matrix4().makeTranslation(x, y, z - radius * 0.15).multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-    this.addGlow(new THREE.CircleGeometry(radius * 0.8, 20), disc, colour, 5);
-    this.addGlow(new THREE.CircleGeometry(radius * 0.45, 20), disc.clone().premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.06 * radius)), 0xffffff, 6);
-    this.engines.push({ x, y, z: z - radius * 0.75, radius });
-  }
-
-  /** Twin-barrel turret; `up` = -1 hangs it under the hull. */
-  turret(x: number, y: number, z: number, size: number, colour: number, dark: number, yaw = 0, up = 1): void {
-    const m = new THREE.Matrix4().makeTranslation(x, y, z)
-      .multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeScale(size, size * up, size));
-    const put = (g: THREE.BufferGeometry, px: number, py: number, pz: number, c: number, along = false): void => {
-      const t = m.clone().multiply(new THREE.Matrix4().makeTranslation(px, py, pz));
-      if (along) t.multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-      this.add(g, t, c);
-    };
-    put(new THREE.CylinderGeometry(1.15, 1.3, 0.4, 14), 0, 0.2, 0, dark);
-    const house = new THREE.BoxGeometry(1.9, 0.85, 2.3);
-    const p = house.getAttribute('position');
-    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * 0.72, p.getY(i), p.getZ(i) * 0.7 - 0.2);
-    put(house, 0, 0.8, 0, colour);
-    for (const s of [-0.42, 0.42]) {
-      put(new THREE.CylinderGeometry(0.13, 0.17, 3, 8), s, 0.78, 2.3, dark, true);
-      put(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 8), s, 0.78, 3.6, dark, true);
-    }
+  /** Cylinder lying across the vehicle: wheels and axles. */
+  wheel(x: number, y: number, z: number, radius: number, width: number, colour: number, sides = 14): void {
+    this.add(new THREE.CylinderGeometry(radius, radius, width, sides), new THREE.Matrix4().makeTranslation(x, y, z).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), colour);
   }
 
   /** Scatters machinery over the outside of a loft, aligned to its surface. */
@@ -234,7 +182,7 @@ export class HullBuilder {
       const w = size * (0.35 + s[0] * 1.1);
       const l = size * (0.5 + s[1] * s[1] * 3);
       const h = size * (0.12 + s[2] * 0.4);
-      // Basis with y along the surface normal and z along the ship.
+      // Basis with y along the surface normal and z along the model.
       const right = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 0, 1)).normalize();
       const fwd = new THREE.Vector3().crossVectors(right, n);
       const m = new THREE.Matrix4().makeBasis(right, n, fwd).setPosition(p.addScaledVector(n, h * 0.35));
@@ -243,25 +191,21 @@ export class HullBuilder {
     }
   }
 
-  light(x: number, y: number, z: number, colour: number, size = 2.4): void {
-    this.lights.push({ x, y, z, colour, size });
-  }
-
   antenna(x: number, y: number, z: number, h: number, colour: number): void {
-    this.tube(x, y + h / 2, z, 0.16, 0.05, h, colour, true, 5);
-    this.box(x, y + h * 0.62, z, 1.7, 0.12, 0.12, colour);
+    this.tube(x, y + h / 2, z, h * 0.012, h * 0.004, h, colour, true, 5);
+    this.box(x, y + h * 0.62, z, h * 0.16, h * 0.012, h * 0.012, colour);
   }
 
-  build(): ShipModel {
+  build(): Model {
     const f = (a: number[]): THREE.Float32BufferAttribute => new THREE.Float32BufferAttribute(a, 3);
-    const hull = new THREE.BufferGeometry();
-    hull.setAttribute('position', f(this.position));
-    hull.setAttribute('normal', f(this.normal));
-    hull.setAttribute('color', f(this.colour));
-    hull.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    const solid = new THREE.BufferGeometry();
+    solid.setAttribute('position', f(this.position));
+    solid.setAttribute('normal', f(this.normal));
+    solid.setAttribute('color', f(this.colour));
+    solid.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     const glow = new THREE.BufferGeometry();
     glow.setAttribute('position', f(this.glowPosition));
     glow.setAttribute('color', f(this.glowColour));
-    return { hull, glow, engines: this.engines, lights: this.lights };
+    return { solid, glow };
   }
 }

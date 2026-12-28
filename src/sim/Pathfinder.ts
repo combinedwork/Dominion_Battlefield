@@ -1,4 +1,4 @@
-import type { Vec } from '../core/iso';
+import type { Vec } from '../core/vec';
 import type { GameMap } from './GameMap';
 
 const DIRS = [
@@ -15,6 +15,7 @@ export class Pathfinder {
   private closed: Int32Array;
   private run = 0;
   private heap: number[] = [];
+  private fields = new Map<number, { version: number; next: Int32Array }>();
 
   constructor(private map: GameMap) {
     const n = map.size * map.size;
@@ -95,6 +96,68 @@ export class Pathfinder {
     return this.smooth(from, tiles);
   }
 
+  /**
+   * Like `find`, for many units heading the same way: one search outwards from the goal is shared by all of them.
+   * `slot` is the unit's own place at the end.
+   */
+  follow(from: Vec, goal: Vec, slot: Vec): Vec[] {
+    const { map } = this;
+    const end = map.nearestPassable(goal.x, goal.y);
+    const start = map.index(Math.floor(from.x), Math.floor(from.y));
+    if (!end) return [];
+    const target = map.index(end.x, end.y);
+    const next = this.field(target);
+    if (next[start] < 0) return this.find(from, slot);
+    const tiles: Vec[] = [];
+    for (let n = start; n !== target; ) {
+      n = next[n];
+      tiles.push({ x: (n % map.size) + 0.5, y: ((n / map.size) | 0) + 0.5 });
+      // Peel off towards the slot once it is in plain sight.
+      if (Math.hypot(tiles[tiles.length - 1].x - slot.x, tiles[tiles.length - 1].y - slot.y) < 8 && this.clearLine(tiles[tiles.length - 1], slot)) break;
+    }
+    const last = tiles[tiles.length - 1] ?? from;
+    if (this.clearLine(last, slot)) return this.smooth(from, [...tiles, slot]);
+    return [...this.smooth(from, tiles), ...this.find(last, slot)];
+  }
+
+  /** For every tile, the neighbour to step to on the way to `target`; -1 where there is no way. */
+  private field(target: number): Int32Array {
+    const { map } = this;
+    const known = this.fields.get(target);
+    if (known?.version === map.version) return known.next;
+    const next = new Int32Array(map.size * map.size).fill(-1);
+    const run = ++this.run;
+    this.heap.length = 0;
+    this.f[target] = 0;
+    this.stamp[target] = run;
+    next[target] = target;
+    this.push(target);
+    while (this.heap.length) {
+      const cur = this.pop();
+      if (this.closed[cur] === run) continue;
+      this.closed[cur] = run;
+      const cx = cur % map.size;
+      const cy = (cur / map.size) | 0;
+      for (const [dx, dy, cost] of DIRS) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (!map.passable(nx, ny)) continue;
+        if (dx && dy && (!map.passable(nx, cy) || !map.passable(cx, ny))) continue;
+        const n = map.index(nx, ny);
+        const d = this.f[cur] + cost;
+        if (this.stamp[n] === run && d >= this.f[n]) continue;
+        this.stamp[n] = run;
+        this.f[n] = d;
+        next[n] = cur;
+        this.push(n);
+      }
+    }
+    if (this.fields.size > 12) this.fields.delete(this.fields.keys().next().value!);
+    this.fields.delete(target);
+    this.fields.set(target, { version: map.version, next });
+    return next;
+  }
+
   /** True if a vehicle-width corridor between two points is free. */
   clearLine(a: Vec, b: Vec): boolean {
     const dx = b.x - a.x;
@@ -118,7 +181,8 @@ export class Pathfinder {
     const out: Vec[] = [];
     let anchor = from;
     for (let i = 0; i < pts.length; i++) {
-      if (i === pts.length - 1 || !this.clearLine(anchor, pts[i + 1])) {
+      // Checking very long lines costs more than the corner it saves.
+      if (i === pts.length - 1 || Math.hypot(pts[i + 1].x - anchor.x, pts[i + 1].y - anchor.y) > 14 || !this.clearLine(anchor, pts[i + 1])) {
         out.push(pts[i]);
         anchor = pts[i];
       }

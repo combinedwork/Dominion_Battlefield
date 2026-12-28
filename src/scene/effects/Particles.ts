@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NOISE } from '../glsl';
 
-export const Puff = { Spark: 0, Fire: 1, Ring: 2, Flash: 3, Smoke: 4 } as const;
+export const Puff = { Spark: 0, Fire: 1, Ring: 2, Flash: 3, Smoke: 4, Dust: 5 } as const;
 type PuffKind = (typeof Puff)[keyof typeof Puff];
 
 export interface ParticleOptions {
@@ -16,7 +16,7 @@ export interface ParticleOptions {
 }
 
 /**
- * Fire, sparks, shockwaves and smoke in one draw call. Particles are written once at birth into a
+ * Fire, sparks, shockwaves, smoke and dust in one draw call. Particles are written once at birth into a
  * ring buffer and animated entirely on the GPU, so large battles cost almost no CPU.
  */
 export class Particles {
@@ -68,6 +68,11 @@ export class Particles {
           }
           mv.xy += q * size;
           gl_Position = projectionMatrix * mv;
+          // Test depth as if the puff stood its own radius nearer, so the ground does not slice it in a line.
+          if (shape.z > 0.5) {
+            vec4 nearer = projectionMatrix * vec4(mv.xy, min(mv.z + size * 1.2, -1.0), 1.0);
+            gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+          }
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vP; varying float vAge, vKind, vSeed; varying vec3 vColour; ${NOISE}
@@ -93,6 +98,10 @@ export class Particles {
           } else if (vKind < 3.5) {
             float s = exp(-r * r * 7.0) + 0.5 * exp(-abs(vP.y) * 34.0) * (1.0 - abs(vP.x));
             c = vColour * s * left * left * left * 3.0;
+          } else if (vKind > 4.5) {
+            float n = fbm(vec3(vP * 1.4, vSeed * 30.0 + vAge * 0.4), 3);
+            a = smoothstep(1.0, 0.1, r + (n - 0.5) * 0.9) * left * smoothstep(0.0, 0.08, vAge) * 0.5;
+            c = vColour * a;
           } else {
             float n = fbm(vec3(vP * 1.6, vSeed * 30.0 + vAge * 0.6), 4);
             a = smoothstep(1.0, 0.2, r + (n - 0.5)) * n * left * 0.42;

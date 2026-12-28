@@ -1,18 +1,34 @@
-import { line } from '../fleet/formation';
-import type { Mission } from '../fleet/mission';
-import { HOSTILES, UNION } from '../fleet/scenario';
+import { ENEMY, PLAYER } from '../config/definitions';
+import type { BuildingKind, Owner, UnitKind } from '../config/definitions';
+import type { Place } from '../sim/GameMap';
+import type { Force, Mission } from '../sim/mission';
 
-/** Indices into THEATRES. */
-const AURELIA = 0;
-const OSSIAN = 1;
-const CINDER = 2;
-
-const VARGA = 'Commodore Varga';
 const MARSH = 'Highport Control';
+const VARGA = 'Colonel Varga';
 const RENN = 'Captain Renn';
 const ORAS = 'Prelate Oras';
 
-const [FIRST, SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH] = UNION;
+type Troops = [UnitKind, number][];
+type Site = Mission['buildings'][number];
+
+const ours = (at: Place, units: Troops, dx = 0, dy = 0, name?: string): Force => ({ owner: PLAYER, at, units, dx, dy, name });
+const guards = (at: Place, units: Troops, dx = 0, dy = 0, name?: string): Force => ({ owner: ENEMY, at, units, dx, dy, name });
+const site = (owner: Owner, kind: BuildingKind, at: Place, dx = 0, dy = 0, name?: string): Site => ({ owner, kind, at, dx, dy, name });
+
+/** A working Union base: enough to start building an army at once. */
+const BASE: Site[] = [site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home', 6, -2), site(PLAYER, 'barracks', 'home', -1, -7)];
+const FULL_BASE: Site[] = [...BASE, site(PLAYER, 'factory', 'home', -7, 1), site(PLAYER, 'turret', 'home', 9, -9)];
+const WORKERS: Troops = [['harvester', 2]];
+
+/** An Ascendancy camp: something to send raids from, with towers in front. */
+const camp = (at: Place, towers = 2): Site[] => [
+  site(ENEMY, 'foundry', at),
+  ...([[-5, 4], [4, 5], [-6, -3]] as const).slice(0, towers).map(([x, y]) => site(ENEMY, 'sentinel', at, x, y)),
+];
+const FORTRESS: Site[] = [
+  site(ENEMY, 'stronghold', 'enemy'), site(ENEMY, 'foundry', 'enemy', -7, -4), site(ENEMY, 'foundry', 'enemy', 4, 8),
+  site(ENEMY, 'sentinel', 'enemy', -9, 3), site(ENEMY, 'sentinel', 'enemy', -4, 9), site(ENEMY, 'sentinel', 'enemy', -8, 8),
+];
 
 /**
  * The Cinder War, in eight missions. Sixty years ago the Union sealed the lanes to a burning colony on
@@ -20,227 +36,256 @@ const [FIRST, SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH] = UNION;
  */
 export const CAMPAIGN: Mission[] = [
   {
-    id: 'no-answer',
-    title: 'No Answer from Cinder',
-    world: CINDER,
+    id: 'ground-1', title: 'No Answer from Cinder', world: 'Cinder', biome: 'ash', seed: 4, energy: 0,
     briefing: [
-      { speaker: MARSH, text: 'The relay at Cinder went quiet nineteen hours ago. No distress call, no debris, no carrier wave. Miners forget to report. Relays do not.' },
-      { speaker: MARSH, text: 'You have the cruiser Evening Star and four frigates. Find out why nobody is answering.' },
+      { speaker: MARSH, text: 'The relay station on Cinder went quiet nineteen hours ago. No distress call, no weather, no carrier wave. Miners forget to report. Relays do not.' },
+      { speaker: MARSH, text: 'We have put you down south-west of it with tanks, scouts and riflemen. Walk up and find out why nobody is answering.' },
     ],
-    fleets: [{ station: CINDER, at: { x: 0, y: 0, z: 0 }, fleet: 0, ships: line(['cruiser', 'UNS Evening Star'], ['frigate', 'UNS Pike'], ['frigate', 'UNS Halberd'], ['frigate', 'UNS Glaive'], ['frigate', 'UNS Partisan']) }],
-    wings: 5,
-    arrivals: [
-      { cue: { at: 6 }, owner: 'ascendancy', wings: 1, groups: [{ station: CINDER, at: { x: 1000, y: 40, z: 300 }, ships: line(['raider', 'Ember I'], ['raider', 'Ember II'], ['raider', 'Ember III']) }] },
-      { cue: { at: 55 }, owner: 'ascendancy', wings: 2, groups: [{ station: CINDER, at: { x: 900, y: -60, z: -700 }, ships: line(['reaver', 'Hollow Crown'], ['raider', 'Ember IV'], ['raider', 'Ember V']) }] },
+    buildings: [site(PLAYER, 'relay', 'centre', 0, 0, 'The relay')],
+    forces: [
+      ours('home', [['tank', 5], ['scout', 4], ['rifles', 6]]),
+      guards('homeGate', [['raider', 3]]),
+      guards('west', [['zealots', 3], ['raider', 2]]),
     ],
-    stages: [{ type: 'destroyAll', text: 'Destroy the raiders at Cinder' }],
-    radio: [
-      { cue: { at: 1 }, speaker: MARSH, text: 'Press G to select your ships, then right-click where you want them, or right-click an enemy to attack it.' },
-      { cue: { at: 9 }, speaker: 'UNS Pike', text: 'Contacts dropping out of jump. Those hulls are not in any registry.' },
-      { cue: { at: 14 }, speaker: MARSH, text: 'They are arming. You are cleared to fire. Put every gun on one ship at a time.' },
-      { cue: { at: 56 }, speaker: 'UNS Halberd', text: 'Another jump signature, and this one is a cruiser.' },
-    ],
-    victory: 'The relay was cut out of its housing, cleanly, by people who knew where every bolt was. In the wreck of the enemy cruiser your boarding team finds a word stencilled on the bulkhead: Ascendancy.',
-  },
-  {
-    id: 'highport',
-    title: 'Highport Under Fire',
-    world: AURELIA,
-    briefing: [
-      { speaker: MARSH, text: 'They took the relay so we would not see them coming. Long-range arrays show a strike group inbound for Aurelia, and half the Union fleet is in dry dock at Highport.' },
-      { speaker: VARGA, text: 'Second Fleet can be there in two minutes. Keep the carrier Long Meridian alive until then. Without her fighters the yard is open sky.' },
-    ],
-    fleets: [{ ...FIRST, ships: FIRST.ships.slice(0, 7) }],
-    wings: 22,
-    arrivals: [
-      { cue: { at: 4 }, owner: 'ascendancy', wings: 8, groups: [{ station: AURELIA, at: { x: 1300, y: 60, z: 500 }, ships: line(['reaver', 'Red Inheritance'], ['reaver', 'Broken Oath'], ['raider', 'Cinder I'], ['raider', 'Cinder II'], ['raider', 'Cinder III']) }] },
-      { cue: { at: 65 }, owner: 'ascendancy', wings: 8, groups: [{ station: AURELIA, at: { x: 1000, y: -80, z: -1000 }, ships: line(['reaver', 'Pale Verdict'], ['reaver', 'Iron Lament'], ['raider', 'Cinder IV'], ['raider', 'Ash I'], ['raider', 'Ash II']) }] },
-      { cue: { after: 0 }, owner: 'union', wings: 12, groups: [{ ...SECOND, at: { x: 100, y: 60, z: 900 }, fleet: 1 }] },
-      { cue: { after: 0 }, owner: 'ascendancy', wings: 6, groups: [{ station: AURELIA, at: { x: 1500, y: 40, z: 100 }, ships: line(['dreadnought', 'Tithe of Iron'], ['raider', 'Ash III'], ['raider', 'Ash IV']) }] },
+    raids: [
+      { cue: { after: 0 }, from: 'enemyGate', lands: true, to: 'centre', units: [['raider', 5], ['zealots', 6]] },
+      { cue: { at: 100 }, from: 'east', lands: true, to: 'centre', units: [['ravager', 3], ['raider', 3], ['zealots', 3]] },
+      { cue: { at: 150 }, from: 'north', lands: true, to: 'centre', units: [['ravager', 3], ['zealots', 5]] },
     ],
     stages: [
-      { type: 'survive', seconds: 120, text: 'Hold until Second Fleet arrives' },
-      { type: 'destroyAll', text: 'Destroy the strike group' },
+      { type: 'reach', place: 'centre', text: 'Reach the relay station' },
+      { type: 'destroyAll', text: 'Destroy every raider in the valley' },
     ],
-    protect: ['UNS Long Meridian'],
+    protect: ['The relay'],
     radio: [
-      { cue: { at: 6 }, speaker: MARSH, text: 'Here they come. Keep Long Meridian behind your battleship.' },
-      { cue: { at: 67 }, speaker: MARSH, text: 'Second group, other side of the line. They want that carrier.' },
-      { cue: { after: 0 }, speaker: VARGA, text: 'Second Fleet on station. Sorry about the wait. What is that thing behind them?' },
-      { cue: { lost: 'Tithe of Iron' }, speaker: VARGA, text: 'Scratch one dreadnought. I did not enjoy finding out they had those.' },
+      { cue: { at: 1 }, speaker: MARSH, text: 'Press G to select everyone, then right-click the ground to move. The relay is marked on your map.' },
+      { cue: { at: 14 }, speaker: 'Scout One', text: 'Vehicles in the pass ahead. Those hulls are not in any registry.' },
+      { cue: { after: 0 }, speaker: MARSH, text: 'The relay has been cut out of its housing. More contacts coming down the north-east road. Hold that station.' },
+      { cue: { at: 101 }, speaker: 'Scout One', text: 'Second group on the east road. These ones brought armour.' },
+      { cue: { at: 151 }, speaker: 'Scout One', text: 'And a third from the north. I think this is all of them.' },
     ],
-    victory: 'Highport is burning in two places and still building ships in the other nine. The prisoners will say only one thing, all of them, in the same old mining dialect: we have come home.',
+    victory: 'The relay was cut free cleanly, by people who knew where every bolt was. In the wreck of an enemy tank your riflemen find a word stencilled on the bulkhead: Ascendancy.',
   },
   {
-    id: 'convoy',
-    title: 'The Last Convoy',
-    world: CINDER,
+    id: 'ground-2', title: 'Highport Under Fire', world: 'Aurelia', biome: 'green', seed: 11, energy: 2000,
     briefing: [
-      { speaker: RENN, text: 'I have four thousand miners on Cinder and room for all of them if nobody is precious about personal space. I need two minutes to get them aboard Open Sky.' },
-      { speaker: MARSH, text: 'You will not have the numbers to win there. Hold, load, and get Captain Renn to Aurelia. Nothing else matters today.' },
+      { speaker: MARSH, text: 'They took the relay so we would not see them coming. They have landed on the plain outside Highport and they are building something.' },
+      { speaker: VARGA, text: 'I can have an armoured column with you in three minutes. Build up, hold the base until then, and we will push them off this planet together.' },
     ],
-    fleets: [
-      { ...SIXTH, at: { x: 0, y: 0, z: 130 }, fleet: 5 },
-      { ...SEVENTH, at: { x: 0, y: -30, z: -230 }, fleet: 6, ships: SEVENTH.ships.slice(0, 5) },
+    buildings: [site(PLAYER, 'hq', 'home', 0, 0, 'Highport'), ...BASE.slice(1), site(PLAYER, 'turret', 'home', 9, -9), ...camp('enemyGate')],
+    forces: [
+      ours('home', [['tank', 3], ['rifles', 5]], 8, -8), ours('home', WORKERS, 9, 4),
+      guards('enemyGate', [['ravager', 3], ['zealots', 5], ['raider', 3]], -4, 3),
     ],
-    wings: 24,
-    arrivals: [
-      { cue: { at: 5 }, owner: 'ascendancy', wings: 8, groups: [{ station: CINDER, at: { x: 1300, y: 60, z: 700 }, ships: line(['reaver', 'Kindled Wrath'], ['reaver', 'Bitter Flame'], ['raider', 'Soot I'], ['raider', 'Soot II'], ['raider', 'Soot III']) }] },
-      { cue: { at: 55 }, owner: 'ascendancy', wings: 8, groups: [{ station: CINDER, at: { x: 1200, y: -60, z: -800 }, ships: line(['reaver', 'Furnace Hymn'], ['raider', 'Slag I'], ['raider', 'Slag II']) }] },
-      { cue: { after: 0 }, owner: 'ascendancy', wings: 10, groups: [{ station: CINDER, at: { x: 1300, y: 60, z: 0 }, ships: line(['dreadnought', 'Ashen Crown'], ['reaver', 'Last Kiln'], ['reaver', 'Ninth Ruin'], ['raider', 'Slag III'], ['raider', 'Slag IV']) }] },
+    raids: [
+      { cue: { at: 45 }, every: 55, grow: 0.3, from: 'enemyGate', units: [['raider', 3], ['zealots', 3]] },
+      { cue: { at: 120 }, every: 80, grow: 0.3, from: 'enemyGate', units: [['ravager', 2]] },
+    ],
+    relief: [{ cue: { after: 0 }, at: 'home', units: [['tank', 6], ['scout', 3], ['artillery', 2]] }],
+    stages: [
+      { type: 'survive', seconds: 180, text: 'Hold until the armoured column arrives' },
+      { type: 'destroyAll', text: 'Destroy the landing camp' },
+    ],
+    protect: ['Highport'],
+    radio: [
+      { cue: { at: 2 }, speaker: MARSH, text: 'Build a Vehicle Factory from the panel on the right, then click clear ground near the base to place it.' },
+      { cue: { at: 22 }, speaker: MARSH, text: 'Harvesters work on their own. More refineries and more harvesters mean more tanks.' },
+      { cue: { at: 47 }, speaker: MARSH, text: 'Here they come, down the north-east road.' },
+      { cue: { after: 0 }, speaker: VARGA, text: 'Column on station. Sorry about the wait. Shall we go and ask them what they want?' },
+    ],
+    victory: 'Highport is burning in two places and still building in the other nine. The prisoners will say only one thing, all of them, in the same old mining dialect: we have come home.',
+  },
+  {
+    id: 'ground-3', title: 'The Last Convoy', world: 'Cinder', biome: 'ash', seed: 23, energy: 1500,
+    briefing: [
+      { speaker: RENN, text: 'I have a thousand miners and one crawler, and room for all of them if nobody is precious about personal space. I need two minutes to load.' },
+      { speaker: MARSH, text: 'You will not have the numbers to win there. Hold, load, and get the crawler to the landing field in the south-east. Nothing else matters today.' },
+    ],
+    buildings: [site(PLAYER, 'hq', 'home'), site(PLAYER, 'barracks', 'home', -1, -7), site(PLAYER, 'turret', 'home', 8, -8), site(PLAYER, 'turret', 'home', 10, 2), ...camp('centre', 1)],
+    forces: [
+      ours('home', [['tank', 6], ['scout', 4], ['rifles', 6]], 8, -4),
+      ours('home', [['crawler', 1]], 3, 5, 'Open Sky'),
+      guards('centre', [['ravager', 2], ['zealots', 4]], -3, 3),
+      guards('south', [['raider', 3], ['zealots', 3]]),
+      guards('southEast', [['ravager', 2], ['raider', 2]], -6, 2),
+    ],
+    raids: [
+      { cue: { at: 25 }, every: 40, grow: 0.15, from: 'centre', units: [['raider', 2], ['zealots', 3]] },
+      { cue: { at: 150 }, every: 60, from: 'centre', units: [['ravager', 2], ['raider', 2]] },
     ],
     stages: [
-      { type: 'survive', seconds: 110, text: 'Hold while the miners board' },
-      { type: 'reach', ship: 'UNS Open Sky', world: AURELIA, text: 'Jump Open Sky to Aurelia' },
+      { type: 'survive', seconds: 120, text: 'Hold while the miners board' },
+      { type: 'reach', name: 'Open Sky', place: 'southEast', text: 'Bring Open Sky to the landing field' },
     ],
-    protect: ['UNS Open Sky'],
+    protect: ['Open Sky'],
     radio: [
-      { cue: { at: 7 }, speaker: RENN, text: 'First shuttles are up. Please keep the shooting on that side of the ship.' },
-      { cue: { at: 57 }, speaker: RENN, text: 'Halfway. One of the old miners keeps staring at their ships. She says she knows the welds.' },
-      { cue: { after: 0 }, speaker: RENN, text: 'Everyone is aboard! Select Open Sky, press 1 for the system view, and right-click Aurelia.' },
+      { cue: { at: 4 }, speaker: RENN, text: 'First families are aboard. Please keep the shooting on that side of the crawler.' },
+      { cue: { at: 65 }, speaker: RENN, text: 'Halfway. One of the old miners keeps staring at their tanks. She says she knows the welds.' },
+      { cue: { after: 0 }, speaker: RENN, text: 'Everyone is in! Clear the southern road ahead of me, then select Open Sky and send me down it.' },
       { cue: { after: 0 }, speaker: ORAS, text: 'You are leaving Cinder. Your grandparents did it faster.' },
     ],
-    victory: 'Open Sky comes out of jump with four thousand passengers and eleven working decks. That night Captain Renn asks Highport for the colony records from sixty years ago. The request is refused.',
+    victory: 'Open Sky lifts off with a thousand passengers and eleven working seats. That night Captain Renn asks Highport for the colony records from sixty years ago. The request is refused.',
   },
   {
-    id: 'rings',
-    title: 'Shadow of the Rings',
-    world: OSSIAN,
+    id: 'ground-4', title: 'Under the Ice', world: 'Hale, moon of Ossian', biome: 'ice', seed: 31, energy: 3000,
     briefing: [
-      { speaker: VARGA, text: 'They are refuelling at Ossian, skimming gas on the far side of the rings. Take Fourth and Fifth Fleets and shut it down.' },
-      { speaker: VARGA, text: 'The rings blind our arrays. If I wanted to hide a second battlegroup, that is where I would put it.' },
+      { speaker: VARGA, text: 'They are melting ice for reactor fuel on Hale. Two depots, one in the north-west and one in the east. No fuel, no war.' },
+      { speaker: VARGA, text: 'Build your own base first. Longbows outrange their towers, so let them do the knocking.' },
     ],
-    fleets: [{ ...FOURTH, fleet: 3 }, { ...FIFTH, fleet: 4 }],
-    wings: 30,
-    arrivals: [
-      { cue: { at: 3 }, owner: 'ascendancy', wings: 10, groups: [{ station: OSSIAN, at: { x: 1500, y: 100, z: 300 }, ships: line(['reaver', 'Drowned Choir'], ['reaver', 'Cold Liturgy'], ['reaver', 'Empty Throne'], ['raider', 'Rime I'], ['raider', 'Rime II'], ['raider', 'Rime III'], ['raider', 'Rime IV']) }] },
-      { cue: { at: 60 }, owner: 'ascendancy', wings: 12, groups: [{ station: OSSIAN, at: { x: 300, y: 260, z: -1700 }, ships: line(['dreadnought', 'Silent Accord'], ['reaver', 'Grief Eternal'], ['raider', 'Frost I'], ['raider', 'Frost II'], ['raider', 'Frost III'], ['raider', 'Frost IV']) }] },
+    buildings: [
+      ...FULL_BASE, ...camp('northWest'), ...camp('east'),
+      site(ENEMY, 'depot', 'northWest', 6, -2, 'The fuel depots'), site(ENEMY, 'depot', 'east', 5, -5, 'The fuel depots'),
     ],
-    stages: [{ type: 'destroyAll', text: 'Destroy both battlegroups at Ossian' }],
+    forces: [
+      ours('home', [['tank', 4], ['rifles', 4], ['artillery', 2]], 8, -8), ours('home', WORKERS, 9, 4),
+      guards('northWest', [['ravager', 5], ['zealots', 8], ['raider', 3]], 0, 6),
+      guards('east', [['ravager', 7], ['zealots', 8], ['mortar', 2]], -6, 0),
+      guards('centre', [['raider', 7]]),
+    ],
+    raids: [
+      { cue: { at: 80 }, every: 75, grow: 0.25, from: 'northWest', units: [['raider', 4], ['zealots', 4]] },
+      { cue: { at: 130 }, every: 90, grow: 0.25, from: 'east', units: [['ravager', 3], ['zealots', 4]] },
+    ],
+    stages: [{ type: 'destroy', name: 'The fuel depots', text: 'Destroy both fuel depots' }],
     radio: [
-      { cue: { at: 6 }, speaker: 'UNS Indomitable', text: 'Tankers are running. Their escorts are not.' },
-      { cue: { at: 61 }, speaker: VARGA, text: 'There it is. Second group, coming straight through the ring plane behind you.' },
-      { cue: { lost: 'Silent Accord' }, speaker: 'UNS Clear Water', text: 'Dreadnought is breaking up. Lifeboats everywhere. A lot of them are children, Admiral.' },
+      { cue: { at: 3 }, speaker: VARGA, text: 'Queue artillery at the factory and keep tanks in front of it.' },
+      { cue: { at: 82 }, speaker: 'Hale Forward', text: 'Raiders from the north-west camp. They know we are here.' },
     ],
-    victory: 'You hold fire and take in the lifeboats. These were not warships with crews. They were homes with guns bolted on. A girl of nine tells the medics her family is from Cinder, and has been for four generations.',
+    victory: 'In the bunker under the second depot you find bunks, a school and a garden under lamps. These were not barracks. A girl of nine tells the medics her family is from Cinder, and has been for four generations.',
   },
   {
-    id: 'sermon',
-    title: 'The Last Sermon',
-    world: OSSIAN,
+    id: 'ground-5', title: 'The Last Sermon', world: 'Hale, moon of Ossian', biome: 'ice', seed: 44, energy: 3500,
     briefing: [
-      { speaker: MARSH, text: 'The dreadnought Last Sermon carries their jump charts, every lane they have opened into the Reach. It is charging to leave Ossian now.' },
-      { speaker: VARGA, text: 'Three minutes, then it is gone and they can appear anywhere. Go through the escort. Do not stop to finish it.' },
+      { speaker: MARSH, text: 'The walker Last Sermon carries their charts, every landing site they have prepared. A lifter is on its way to collect it.' },
+      { speaker: VARGA, text: 'Nine minutes, then it is gone and they can appear anywhere. It is a mining Colossus with a lance on it. Bring a lot of tanks, and do not bunch up.' },
     ],
-    fleets: [{ ...FIRST, station: OSSIAN, at: { x: 0, y: 0, z: 350 }, fleet: 0 }, { ...SECOND, station: OSSIAN, at: { x: 0, y: 40, z: -350 }, fleet: 1 }],
-    wings: 34,
-    arrivals: [
-      { cue: { at: 0 }, owner: 'ascendancy', wings: 20, groups: [
-        { station: OSSIAN, waits: true, at: { x: 4300, y: 120, z: 0 }, ships: line(['dreadnought', 'Last Sermon'], ['reaver', 'Burning Psalm'], ['reaver', 'Winter Vigil'], ['raider', 'Rime V'], ['raider', 'Rime VI']) },
-        { station: OSSIAN, at: { x: 1300, y: 60, z: 700 }, ships: line(['reaver', 'Quiet Penance'], ['reaver', 'Long Fast'], ['raider', 'Frost V'], ['raider', 'Frost VI']) },
-        { station: OSSIAN, at: { x: 1300, y: -60, z: -700 }, ships: line(['reaver', 'Salt Covenant'], ['raider', 'Frost VII'], ['raider', 'Frost VIII'], ['raider', 'Frost IX']) },
-      ] },
+    buildings: [...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), ...camp('enemyGate'), site(ENEMY, 'sentinel', 'enemy', -8, 5)],
+    forces: [
+      ours('home', [['tank', 8], ['scout', 4], ['rifles', 6], ['artillery', 3]], 8, -8), ours('home', [['harvester', 3]], 9, 4),
+      guards('enemy', [['colossus', 1]], 0, 0, 'Last Sermon'),
+      guards('enemy', [['ravager', 7], ['zealots', 10]], -5, 5),
+      guards('enemyGate', [['ravager', 5], ['raider', 7], ['mortar', 2]], -4, 4),
+      guards('centre', [['ravager', 3], ['zealots', 8]]),
     ],
-    stages: [{ type: 'destroy', ship: 'Last Sermon', within: 180, text: 'Destroy Last Sermon before it jumps' }],
+    raids: [{ cue: { at: 90 }, every: 80, grow: 0.2, from: 'enemyGate', units: [['raider', 6], ['zealots', 6]] }],
+    stages: [{ type: 'destroy', name: 'Last Sermon', within: 540, text: 'Destroy Last Sermon before the lifter comes' }],
     radio: [
-      { cue: { at: 4 }, speaker: VARGA, text: 'Last Sermon is hanging back behind two screens. Clock is running.' },
-      { cue: { at: 60 }, speaker: ORAS, text: 'Ask your archive about the fourteenth of Harrow, sixty years ago. Ask what order was given while Cinder burned.' },
-      { cue: { at: 110 }, speaker: VARGA, text: 'Seventy seconds left. Everything you have, on that ship.' },
+      { cue: { at: 3 }, speaker: VARGA, text: 'It is sitting in the far corner behind two lines of guards. Clock is running.' },
+      { cue: { at: 180 }, speaker: ORAS, text: 'Ask your archive about the fourteenth of Harrow, sixty years ago. Ask what order was given while Cinder burned.' },
+      { cue: { at: 420 }, speaker: VARGA, text: 'Two minutes. Everything you have, on that walker.' },
     ],
-    victory: 'The charts are recovered, and so is the ship\'s log, copied by hand from an older one. When the volcanoes opened, nine thousand colonists were still on Cinder. The Union closed the jump lanes to save fuel for Aurelia. The archive says no survivors. The log lists two thousand names.',
+    victory: 'The charts are recovered, and so is the walker\'s log, copied by hand from an older one. When the volcanoes opened, nine thousand colonists were still on Cinder. The Union sealed the lanes to save fuel for Aurelia. The archive says no survivors. The log lists two thousand names.',
   },
   {
-    id: 'two-fires',
-    title: 'Two Fires',
-    world: AURELIA,
+    id: 'ground-6', title: 'Two Fires', world: 'Aurelia', biome: 'green', seed: 52, energy: 4000,
     briefing: [
-      { speaker: MARSH, text: 'Two attacks, one hour. A battlegroup at Aurelia, and a larger one closing on Fifth Fleet, alone at Ossian with the hospital carrier Far Meridian.' },
-      { speaker: VARGA, text: 'You cannot be in both places. Your fleets can. Send help to Ossian early, and do not send all of it.' },
+      { speaker: MARSH, text: 'Two camps in one night. One is aimed at your base. The other is aimed at the field hospital on the southern road.' },
+      { speaker: VARGA, text: 'You cannot be in both places. Your army can. Put some of it at the hospital early, and do not send all of it.' },
     ],
-    fleets: [
-      { ...FIRST, fleet: 0 },
-      { ...THIRD, at: { x: 100, y: -40, z: -800 }, fleet: 2 },
-      { ...FIFTH, at: { x: 0, y: 0, z: 0 }, fleet: 4 },
+    buildings: [
+      ...FULL_BASE, site(PLAYER, 'hospital', 'south', 0, 0, 'The field hospital'),
+      site(PLAYER, 'turret', 'south', 6, -5), site(PLAYER, 'turret', 'south', 7, 2),
+      ...camp('north', 3), ...camp('east', 3),
     ],
-    wings: 46,
-    arrivals: [
-      { cue: { at: 5 }, owner: 'ascendancy', wings: 10, groups: [{ station: AURELIA, at: { x: 1500, y: 60, z: 300 }, ships: line(['reaver', 'Hollow Saint'], ['reaver', 'Red Harvest'], ['reaver', 'Third Exile'], ['raider', 'Ember VI'], ['raider', 'Ember VII'], ['raider', 'Ember VIII']) }] },
-      { cue: { at: 30 }, owner: 'ascendancy', wings: 16, groups: [
-        { station: OSSIAN, at: { x: 1700, y: 80, z: 500 }, ships: line(['dreadnought', 'Unlit Lamp'], ['reaver', 'Orphan King'], ['raider', 'Rime VII'], ['raider', 'Rime VIII'], ['raider', 'Rime IX']) },
-        { station: OSSIAN, at: { x: 1700, y: -60, z: -700 }, ships: line(['reaver', 'Closed Lane'], ['reaver', 'Paper Grave'], ['raider', 'Frost X'], ['raider', 'Frost XI']) },
-      ] },
+    forces: [
+      ours('home', [['tank', 5], ['scout', 3], ['rifles', 4]], 8, -8), ours('home', [['harvester', 3]], 9, 4),
+      ours('south', [['tank', 5], ['rifles', 5]], 6, -1),
+      guards('north', [['ravager', 7], ['zealots', 10], ['mortar', 3]], -3, 5),
+      guards('east', [['ravager', 7], ['zealots', 10], ['mortar', 3]], -4, 5),
     ],
-    stages: [{ type: 'destroyAll', text: 'Defeat both attacks' }],
-    protect: ['UNS Far Meridian'],
+    raids: [
+      { cue: { at: 60 }, every: 70, grow: 0.12, from: 'north', to: 'home', units: [['raider', 6], ['zealots', 6]] },
+      { cue: { at: 85 }, every: 75, grow: 0.12, from: 'east', to: 'south', units: [['raider', 4], ['ravager', 3], ['zealots', 3]] },
+    ],
+    stages: [{ type: 'destroyAll', text: 'Destroy both camps' }],
+    protect: ['The field hospital'],
     radio: [
-      { cue: { at: 7 }, speaker: MARSH, text: 'Aurelia is under attack. Press 4 to move between battles.' },
-      { cue: { at: 32 }, speaker: 'UNS Far Meridian', text: 'They have found us at Ossian. I have six hundred wounded and a third of them are theirs.' },
-      { cue: { at: 48 }, speaker: VARGA, text: 'Pick a fleet at Aurelia, press 1 and right-click Ossian. Now would be good.' },
+      { cue: { at: 4 }, speaker: 'Field Hospital', text: 'I have six hundred wounded here and a third of them are theirs. Please do not let anyone be clever.' },
+      { cue: { at: 62 }, speaker: MARSH, text: 'First group moving on your base from the north.' },
+      { cue: { at: 87 }, speaker: 'Field Hospital', text: 'Engines on the eastern road. They are coming here.' },
     ],
-    victory: 'Both worlds hold. Captain Renn reads the two thousand names aloud on an open channel, to both fleets. It takes three hours. Nobody fires. Then the Prelate answers with a single line: come to Cinder and say it to our faces.',
+    victory: 'Both camps fall. Captain Renn reads the two thousand names aloud on an open channel, to both armies. It takes three hours. Nobody fires. Then the Prelate answers with a single line: come to Cinder and say it to our faces.',
   },
   {
-    id: 'remembers',
-    title: 'What Cinder Remembers',
-    world: CINDER,
+    id: 'ground-7', title: 'What Cinder Remembers', world: 'Cinder', biome: 'ash', seed: 63, energy: 4000,
     briefing: [
-      { speaker: RENN, text: 'Some of them want to talk. The crew of Ashen Crown do not, and they are sitting over the old colony with a lance pointed at anyone who tries.' },
-      { speaker: VARGA, text: 'Assemble at Aurelia, jump in together, and take Ashen Crown out. After that we find out whether there is a peace to be had.' },
+      { speaker: RENN, text: 'Some of them want to talk. The garrison of Ashen Crown does not, and it is sitting on top of the old colony with guns on every road.' },
+      { speaker: VARGA, text: 'Three roads in. Pick one, or make them think you have picked one. Take Ashen Crown and we find out whether there is a peace to be had.' },
     ],
-    fleets: [
-      { ...FIRST, fleet: 0 },
-      { ...SECOND, at: { x: 100, y: 40, z: 750 }, fleet: 1 },
-      { ...THIRD, at: { x: 100, y: -40, z: -750 }, fleet: 2 },
+    buildings: [
+      ...FULL_BASE, ...FORTRESS.filter((s) => s.kind !== 'stronghold'), site(ENEMY, 'stronghold', 'enemy', 0, 0, 'Ashen Crown'), ...camp('enemyGate', 3),
+      site(ENEMY, 'sentinel', 'north', 0, 0), site(ENEMY, 'sentinel', 'east', 0, 0),
     ],
-    wings: 54,
-    arrivals: [
-      { cue: { at: 0 }, owner: 'ascendancy', wings: 28, groups: [
-        { station: CINDER, waits: true, at: { x: 500, y: 40, z: 0 }, ships: line(['dreadnought', 'Ashen Crown'], ['reaver', 'Furnace Hymn II'], ['reaver', 'Molten Creed II'], ['raider', 'Slag V'], ['raider', 'Slag VI'], ['raider', 'Slag VII']) },
-        { station: CINDER, waits: true, at: { x: 400, y: 100, z: 900 }, ships: line(['reaver', 'Old Grievance'], ['reaver', 'Grey Mercy'], ['raider', 'Soot IV'], ['raider', 'Soot V'], ['raider', 'Soot VI']) },
-        { station: CINDER, waits: true, at: { x: 400, y: -60, z: -900 }, ships: line(['reaver', 'Shut Door'], ['reaver', 'Ninth Bell'], ['raider', 'Soot VII'], ['raider', 'Soot VIII'], ['raider', 'Soot IX']) },
-      ] },
+    forces: [
+      ours('home', [['tank', 8], ['scout', 4], ['rifles', 6], ['artillery', 3]], 8, -8), ours('home', [['harvester', 3]], 9, 4),
+      guards('enemy', [['colossus', 1], ['ravager', 8], ['zealots', 14], ['mortar', 3]], -6, 6),
+      guards('enemyGate', [['ravager', 7], ['zealots', 10], ['raider', 7]], -4, 4),
+      guards('north', [['ravager', 3], ['zealots', 7]], -3, 0), guards('east', [['ravager', 3], ['zealots', 7]], 0, 3),
     ],
-    stages: [
-      { type: 'reach', ship: 'UNS Resolute', world: CINDER, text: 'Jump Resolute and your fleets to Cinder' },
-      { type: 'destroy', ship: 'Ashen Crown', text: 'Destroy Ashen Crown' },
+    raids: [
+      { cue: { at: 90 }, every: 70, grow: 0.18, from: 'enemyGate', units: [['raider', 6], ['zealots', 7]] },
+      { cue: { at: 200 }, every: 100, grow: 0.2, from: 'enemy', units: [['ravager', 6], ['mortar', 1]] },
     ],
-    protect: ['UNS Resolute'],
+    stages: [{ type: 'destroy', name: 'Ashen Crown', text: 'Destroy the stronghold Ashen Crown' }],
     radio: [
-      { cue: { at: 2 }, speaker: VARGA, text: 'Press G to select everyone, 1 for the system view, then right-click Cinder. We go together or not at all.' },
-      { cue: { after: 0 }, speaker: 'Ashen Crown', text: 'The Union comes back to Cinder at last. Sixty years late, and armed.' },
-      { cue: { after: 1 }, speaker: RENN, text: 'The others are standing down. I am sending shuttles to the surface. Admiral, there are still lights on down there.' },
+      { cue: { at: 3 }, speaker: 'Ashen Crown', text: 'The Union comes back to Cinder at last. Sixty years late, and armed.' },
+      { cue: { at: 92 }, speaker: VARGA, text: 'They are not waiting for us. Get a second refinery up and keep that line standing.' },
     ],
     victory: 'Under the ash the first colony is intact, swept and lit, with a place laid at every table. Half the Ascendancy lays down its arms beside it. The other half follows Prelate Oras, who has waited too long for a different ending.',
   },
   {
-    id: 'dominion',
-    title: 'Dominion',
-    world: AURELIA,
+    id: 'ground-8', title: 'Dominion', world: 'Aurelia', biome: 'green', seed: 77, energy: 5000,
     briefing: [
       { speaker: ORAS, text: 'You offer us names on a wall. I was promised a world.' },
-      { speaker: VARGA, text: 'That is every ship they have left, at all three worlds. Oras will come for Aurelia in Unbroken Vow once we are stretched thin.' },
-      { speaker: RENN, text: 'Break the Vow and the rest will stop. I have talked to their captains. They are tired, Admiral. So are we.' },
+      { speaker: VARGA, text: 'That is everything they have left, on the plain below Highport. Oras is walking with it, in a Colossus called Unbroken Vow.' },
+      { speaker: RENN, text: 'Break the Vow and the rest will stop. I have talked to their captains. They are tired. So are we.' },
     ],
-    fleets: UNION,
-    wings: 110,
-    arrivals: [
-      { cue: { at: 0 }, owner: 'ascendancy', wings: 60, groups: HOSTILES.slice(1).filter((g) => g.ships[0][1] !== 'Ashen Crown') },
-      { cue: { at: 80 }, owner: 'ascendancy', wings: 26, groups: [
-        { station: AURELIA, at: { x: 1700, y: 60, z: 100 }, ships: line(['dreadnought', 'Unbroken Vow'], ['reaver', 'First Witness'], ['reaver', 'Second Witness'], ['raider', 'Ember IX'], ['raider', 'Ember X'], ['raider', 'Ember XI'], ['raider', 'Ember XII']) },
-        { station: AURELIA, at: { x: 1500, y: 160, z: 1100 }, ships: line(['reaver', 'Third Witness'], ['reaver', 'Fourth Witness'], ['raider', 'Ember XIII'], ['raider', 'Ember XIV']) },
-      ] },
+    buildings: [...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'turret', 'home', 11, -3), ...FORTRESS, ...camp('centre', 3), ...camp('north'), ...camp('east')],
+    forces: [
+      ours('home', [['tank', 14], ['scout', 6], ['rifles', 12], ['artillery', 5]], 8, -8), ours('home', [['harvester', 4]], 9, 4),
+      guards('enemy', [['ravager', 10], ['zealots', 17], ['mortar', 5]], -6, 6),
+      guards('centre', [['ravager', 8], ['zealots', 14], ['raider', 7]], -4, 4),
+      guards('north', [['ravager', 5], ['zealots', 8]], -3, 5), guards('east', [['ravager', 5], ['zealots', 8]], -4, 4),
+    ],
+    raids: [
+      { cue: { at: 50 }, every: 60, grow: 0.15, from: 'centre', units: [['raider', 7], ['zealots', 9]] },
+      { cue: { at: 120 }, every: 90, grow: 0.15, from: 'enemy', units: [['ravager', 7], ['mortar', 1]] },
+      { cue: { after: 0 }, from: 'enemy', units: [['colossus', 1]], name: 'Unbroken Vow' },
+      { cue: { after: 0 }, from: 'enemy', units: [['colossus', 1], ['ravager', 14], ['zealots', 16], ['mortar', 4]] },
     ],
     stages: [
-      { type: 'survive', seconds: 80, text: 'Hold all three worlds' },
-      { type: 'destroy', ship: 'Unbroken Vow', text: 'Destroy Unbroken Vow' },
+      { type: 'survive', seconds: 300, text: 'Hold Highport' },
+      { type: 'destroy', name: 'Unbroken Vow', text: 'Destroy Unbroken Vow' },
     ],
-    protect: ['UNS Resolute'],
     radio: [
-      { cue: { at: 3 }, speaker: VARGA, text: 'All fleets engaged. Win where you can and send what is left to Aurelia.' },
-      { cue: { at: 82 }, speaker: ORAS, text: 'I was born on a ship with no windows, so that no child would see what had been taken. Look at it now.' },
-      { cue: { at: 95 }, speaker: RENN, text: 'That is the Vow. Bring everyone home.' },
-      { cue: { after: 1 }, speaker: RENN, text: 'All stations, cease fire. All stations. It is over.' },
+      { cue: { at: 3 }, speaker: VARGA, text: 'Every unit is yours. Hold the plain and build everything you can afford.' },
+      { cue: { after: 0 }, speaker: ORAS, text: 'I was born in a room with no windows, so that no child would see what had been taken. Look at it now.' },
+      { cue: { lost: 'Unbroken Vow' }, speaker: RENN, text: 'All stations, cease fire. All stations. It is over.' },
     ],
-    victory: 'One by one the Ascendancy ships cut their drives and turn on their lights. In the spring the lanes to Cinder open again. The Union puts two thousand names on the relay, bolted on by the people who once cut it loose. Someone at Highport asks for a radio check, and this time Cinder answers.',
+    victory: 'One by one the Ascendancy crews climb out of their tanks and turn on their lights. In the spring the lanes to Cinder open again. The Union puts two thousand names on the relay, bolted on by the people who once cut it loose. Someone at Highport asks for a radio check, and this time Cinder answers.',
   },
 ];
+
+/** Everything on one field: two bases, camps on every road and about two hundred units from the first minute. */
+export const SKIRMISH: Mission = {
+  id: 'open-battle', title: 'Open battle', world: 'Aurelia', biome: 'green', seed: 7, energy: 8000,
+  briefing: [],
+  buildings: [
+    ...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'refinery', 'home', -7, -4),
+    ...FORTRESS, ...camp('enemyGate'), ...camp('north'), ...camp('east'),
+  ],
+  forces: [
+    ours('home', [['harvester', 5]], 9, 4),
+    ours('homeGate', [['tank', 22], ['rifles', 22], ['scout', 12], ['artillery', 8]], 2, -2),
+    guards('centre', [['raider', 12], ['zealots', 16], ['ravager', 9]]),
+    guards('enemyGate', [['ravager', 11], ['zealots', 14], ['mortar', 4]], -4, 4),
+    guards('north', [['ravager', 7], ['zealots', 10]], -3, 5), guards('east', [['ravager', 7], ['zealots', 10]], -4, 4),
+    guards('enemy', [['colossus', 1], ['ravager', 14], ['zealots', 17], ['mortar', 5]], -6, 6),
+  ],
+  raids: [
+    { cue: { at: 60 }, every: 60, grow: 0.08, from: 'enemyGate', units: [['raider', 9], ['zealots', 12]] },
+    { cue: { at: 100 }, every: 90, grow: 0.08, from: 'enemy', units: [['ravager', 9], ['mortar', 3]] },
+  ],
+  stages: [{ type: 'destroyAll', text: 'Drive the Ascendancy off the plain' }],
+  victory: 'The plain is quiet from one end to the other.',
+};

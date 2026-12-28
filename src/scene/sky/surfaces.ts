@@ -1,4 +1,4 @@
-import type { BodyType } from '../../fleet/system';
+export type BodyType = 'terran' | 'moon' | 'gas' | 'volcanic';
 
 /**
  * Procedural surface recipes. Each defines `float height(vec3 p)` in 0..1 and

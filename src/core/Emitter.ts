@@ -1,4 +1,4 @@
-/** Minimal typed event emitter. Used by the simulation, so it must not depend on Phaser or the DOM. */
+/** Minimal typed event emitter. Used by the simulation, so it must not depend on the DOM. */
 export class Emitter<Events extends object> {
   private handlers = new Map<keyof Events, Set<(payload: never) => void>>();
 

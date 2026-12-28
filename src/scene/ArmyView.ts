@@ -1,0 +1,232 @@
+import * as THREE from 'three';
+import type { BuildingKind, UnitKind } from '../config/definitions';
+import { lerp, lerpAngle } from '../core/math';
+import type { Entity } from '../sim/entities';
+import type { World } from '../sim/World';
+import { createArmourTextures } from './models/armourTextures';
+import { createStructures } from './models/structures';
+import { createVehicles } from './models/vehicles';
+import type { Design, Motion } from './models/vehicles';
+import type { Heightfield } from './terrain/Heightfield';
+
+type Kind = UnitKind | BuildingKind;
+const WRECK_TIME = 26;
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const SOOT = new THREE.Color(0.1, 0.085, 0.08);
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface Batch {
+  design: Design;
+  meshes: { solid: THREE.InstancedMesh; glow: THREE.InstancedMesh; motion: Motion; pivot: THREE.Vector3 }[];
+  capacity: number;
+  used: number;
+}
+
+interface Wreck {
+  kind: Kind;
+  frame: THREE.Matrix4;
+  aim: number;
+  heading: number;
+  age: number;
+  life: number;
+}
+
+/** Draws every unit and building, instanced per kind and moving part. */
+export class ArmyView {
+  readonly group = new THREE.Group();
+  readonly designs: Record<Kind, Design>;
+  private batches = new Map<Kind, Batch>();
+  private wrecks: Wreck[] = [];
+  private solid: THREE.MeshStandardMaterial;
+  private structure: THREE.MeshStandardMaterial;
+  private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private world!: World;
+  private field!: Heightfield;
+  private gait = new Map<number, number>();
+  private ghost: THREE.Mesh;
+  private ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissiveIntensity: 0.35 });
+
+  constructor() {
+    const t = createArmourTextures();
+    const armour = { map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, vertexColors: true, metalness: 0.25 };
+    this.solid = new THREE.MeshStandardMaterial(armour);
+    this.structure = new THREE.MeshStandardMaterial({ ...armour, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9 });
+    this.designs = { ...createVehicles(), ...createStructures() };
+    this.ghost = new THREE.Mesh(this.designs.hq.parts[0].model.solid, this.ghostMaterial);
+    this.ghost.visible = false;
+    this.group.add(this.ghost);
+  }
+
+  bind(world: World, field: Heightfield): void {
+    this.world = world;
+    this.field = field;
+    this.wrecks = [];
+    this.gait.clear();
+    world.events.on('destroyed', ({ entity: e }) => {
+      if (e.type === 'unit' && e.def.armour === 'soft') return;
+      this.wrecks.push({ kind: e.kind, frame: this.frame(e, 1, new THREE.Matrix4()), aim: e.aim, heading: e.type === 'unit' ? e.heading : 0, age: 0, life: e.type === 'unit' ? WRECK_TIME : 9 });
+    });
+  }
+
+  update(dt: number, alpha: number): void {
+    for (const b of this.batches.values()) b.used = 0;
+    const frame = new THREE.Matrix4();
+    for (const e of this.world.entities.values()) {
+      let stride = 0;
+      if (e.type === 'unit') {
+        const moved = Math.hypot(e.x - e.prevX, e.y - e.prevY) > 0.004;
+        stride = this.gait.get(e.id) ?? e.id;
+        if (moved) this.gait.set(e.id, (stride += dt * (e.kind === 'colossus' ? 2.6 : 11)));
+        // Standing troops settle on both feet.
+        else if (e.def.armour === 'soft' || e.kind === 'colossus') stride = Math.round(stride / Math.PI) * Math.PI;
+      }
+      const heading = e.type === 'unit' ? lerpAngle(e.prevHeading, e.heading, alpha) : 0;
+      this.put(e.kind, this.frame(e, alpha, frame), e.def.weapon ? lerpAngle(e.prevAim, e.aim, alpha) : heading, heading, stride, 0);
+    }
+    this.wrecks = this.wrecks.filter((w) => {
+      w.age += dt;
+      const sink = Math.max(0, w.age - (w.life - 7)) * (this.designs[w.kind].height / 7);
+      frame.copy(w.frame);
+      frame.elements[13] -= sink;
+      this.put(w.kind, frame, w.aim, w.heading, 0, 1);
+      return w.age < w.life;
+    });
+    for (const b of this.batches.values()) {
+      for (const m of b.meshes) {
+        m.solid.count = m.glow.count = b.used;
+        m.solid.instanceMatrix.needsUpdate = m.glow.instanceMatrix.needsUpdate = true;
+        if (m.solid.instanceColor) m.solid.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Where shots leave an entity's gun. */
+  muzzle(e: Entity, out = new THREE.Vector3()): THREE.Vector3 {
+    const { parts, muzzle } = this.designs[e.kind];
+    const turret = parts.find((p) => p.motion === 'turret');
+    const frame = this.frame(e, 1, new THREE.Matrix4());
+    const heading = e.type === 'unit' ? e.heading : 0;
+    out.copy(muzzle).applyAxisAngle(UP, heading - e.aim + (e.type === 'unit' ? 0 : Math.PI / 2));
+    if (turret) out.add(turret.pivot);
+    return out.applyMatrix4(frame);
+  }
+
+  /** Scene position of an entity's middle, at ground level. */
+  position(e: Entity, alpha: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const x = e.type === 'unit' ? lerp(e.prevX, e.x, alpha) : e.x;
+    const y = e.type === 'unit' ? lerp(e.prevY, e.y, alpha) : e.y;
+    return out.set(this.field.toWorld(x), this.field.at(x, y), this.field.toWorld(y));
+  }
+
+  showGhost(kind: BuildingKind | null, x = 0, y = 0, ok = true): void {
+    this.ghost.visible = !!kind;
+    if (!kind) return;
+    this.ghost.geometry = this.designs[kind].parts[0].model.solid;
+    this.ghost.position.set(this.field.toWorld(x), this.field.at(x, y) + 0.4, this.field.toWorld(y));
+    this.ghostMaterial.color.set(ok ? 0x9fe0ff : 0xff6a4a);
+    this.ghostMaterial.emissive.set(ok ? 0x2a86b8 : 0xb02a10);
+  }
+
+  /** Places an entity on the ground: vehicles tilt with the slope, buildings rise as they are built. */
+  private frame(e: Entity, alpha: number, out: THREE.Matrix4): THREE.Matrix4 {
+    const { field } = this;
+    const at = this.position(e, alpha);
+    if (e.type === 'building') {
+      const lift = 0.4 - (1 - e.progress) * (this.designs[e.kind].height + 1);
+      return out.makeTranslation(at.x, at.y + lift, at.z);
+    }
+    const heading = lerpAngle(e.prevHeading, e.heading, alpha);
+    const x = field.toTile(at.x);
+    const y = field.toTile(at.z);
+    const fwd = new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading));
+    const up = new THREE.Vector3(0, 1, 0);
+    if (e.def.armour !== 'soft' && e.kind !== 'colossus') {
+      const r = e.def.radius;
+      up.set(field.at(x - r, y) - field.at(x + r, y), r * 16, field.at(x, y - r) - field.at(x, y + r)).normalize();
+      // Beside a cliff the samples reach up its face; a vehicle must not stand on edge for that.
+      if (up.y < 0.9) up.set(up.x, Math.max(up.y, 0.9), up.z).normalize();
+    }
+    fwd.addScaledVector(up, -fwd.dot(up)).normalize();
+    return out.makeBasis(new THREE.Vector3().crossVectors(up, fwd), up, fwd).setPosition(at);
+  }
+
+  private put(kind: Kind, frame: THREE.Matrix4, aim: number, heading: number, stride: number, dead: number): void {
+    const b = this.batch(kind);
+    if (b.used >= b.capacity) this.grow(kind, b);
+    const i = b.used++;
+    const m = new THREE.Matrix4();
+    const local = new THREE.Matrix4();
+    const swing = Math.sin(stride);
+    for (const part of b.meshes) {
+      local.makeTranslation(part.pivot);
+      if (part.motion === 'turret') local.multiply(m.makeRotationY(heading - aim + (kind in BUILDING_KINDS ? Math.PI / 2 : 0)));
+      else if (part.motion === 'strideA' || part.motion === 'strideB') local.elements[13] += Math.max(0, part.motion === 'strideA' ? swing : -swing) * 0.32;
+      else if (part.motion === 'legA' || part.motion === 'legB') {
+        const s = part.motion === 'legA' ? swing : -swing;
+        local.elements[13] += Math.max(0, s) * 1.1;
+        local.elements[14] += Math.cos(stride) * (part.motion === 'legA' ? 1.6 : -1.6) * (dead ? 0 : 1);
+      }
+      m.multiplyMatrices(frame, local);
+      part.solid.setMatrixAt(i, m);
+      part.solid.setColorAt(i, dead ? SOOT : WHITE);
+      part.glow.setMatrixAt(i, dead ? HIDDEN : m);
+    }
+  }
+
+  private batch(kind: Kind): Batch {
+    let b = this.batches.get(kind);
+    if (!b) {
+      b = { design: this.designs[kind], meshes: [], capacity: 0, used: 0 };
+      this.batches.set(kind, b);
+      this.grow(kind, b);
+    }
+    return b;
+  }
+
+  /** Doubles the room for a kind, keeping what this frame has already placed. */
+  private grow(kind: Kind, b: Batch): void {
+    const old = b.meshes;
+    b.capacity = Math.max(16, b.capacity * 2);
+    b.meshes = b.design.parts.map((p, i) => {
+      const make = (g: THREE.BufferGeometry, m: THREE.Material, shadow: boolean): THREE.InstancedMesh => {
+        const mesh = new THREE.InstancedMesh(g, m, b.capacity);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.castShadow = mesh.receiveShadow = shadow;
+        mesh.frustumCulled = false;
+        this.group.add(mesh);
+        return mesh;
+      };
+      const solid = make(p.model.solid, kind in BUILDING_KINDS ? this.structure : this.solid, true);
+      const glow = make(p.model.glow, this.glow, false);
+      solid.setColorAt(0, WHITE);
+      if (old[i]) {
+        solid.instanceMatrix.array.set(old[i].solid.instanceMatrix.array);
+        solid.instanceColor!.array.set(old[i].solid.instanceColor!.array);
+        glow.instanceMatrix.array.set(old[i].glow.instanceMatrix.array);
+      }
+      return { solid, glow, motion: p.motion, pivot: p.pivot };
+    });
+    for (const m of old) {
+      this.group.remove(m.solid, m.glow);
+      m.solid.dispose();
+      m.glow.dispose();
+    }
+  }
+
+  /** A stand-alone copy of a design for the build menu's pictures. */
+  portrait(kind: Kind): THREE.Group {
+    const g = new THREE.Group();
+    for (const p of this.designs[kind].parts) {
+      for (const mesh of [new THREE.Mesh(p.model.solid, kind in BUILDING_KINDS ? this.structure : this.solid), new THREE.Mesh(p.model.glow, this.glow)]) {
+        mesh.position.copy(p.pivot);
+        g.add(mesh);
+      }
+    }
+    return g;
+  }
+}
+
+const WHITE = new THREE.Color(1, 1, 1);
+const BUILDING_KINDS: Partial<Record<Kind, true>> = {
+  hq: true, refinery: true, barracks: true, factory: true, turret: true, relay: true, hospital: true, stronghold: true, foundry: true, sentinel: true, depot: true,
+};

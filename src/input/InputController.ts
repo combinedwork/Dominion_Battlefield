@@ -1,7 +1,6 @@
 import type { GameClient } from '../app/GameClient';
-import * as THREE from 'three';
-import { commands } from '../fleet/commands';
-import type { SpaceRenderer } from '../scene/SpaceRenderer';
+import { PLAYER } from '../config/definitions';
+import type { GroundRenderer } from '../scene/GroundRenderer';
 
 const DRAG_THRESHOLD = 5;
 const PAN_KEYS: Record<string, [number, number]> = {
@@ -9,26 +8,23 @@ const PAN_KEYS: Record<string, [number, number]> = {
   KeyA: [1, 0], ArrowLeft: [1, 0], KeyD: [-1, 0], ArrowRight: [-1, 0],
 };
 
-/** Translates mouse, trackpad and keyboard into camera moves and selection changes. */
+/** Translates mouse, trackpad and keyboard into camera moves, selection and orders. */
 export class InputController {
   private held = new Set<string>();
   private drag: { mode: 'select' | 'rotate' | 'pan'; x0: number; y0: number; x: number; y: number; moved: boolean; orders: boolean } | null = null;
-  private cursor: { x: number; y: number } | null = null;
+  private pointer: { x: number; y: number } | null = null;
 
-  constructor(private client: GameClient, private view: SpaceRenderer) {
+  constructor(private client: GameClient, private view: GroundRenderer) {
     const c = view.canvas;
     c.addEventListener('pointerdown', this.down);
     c.addEventListener('pointermove', this.move);
     c.addEventListener('pointerup', this.up);
     c.addEventListener('pointercancel', () => this.endDrag());
     c.addEventListener('pointerleave', () => {
-      this.cursor = null;
+      this.pointer = null;
       client.set('hovered', 0);
     });
-    c.addEventListener('dblclick', (e) => {
-      const id = view.picker.pick(e.offsetX, e.offsetY);
-      if (id) client.events.emit('focus', { id });
-    });
+    c.addEventListener('dblclick', this.twice);
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', this.key);
@@ -41,6 +37,11 @@ export class InputController {
 
   /** Continuous movement and hover, once per frame. */
   update(dt: number): void {
+    const { client, view } = this;
+    if (client.screen !== 'play') {
+      this.held.clear();
+      return;
+    }
     let x = 0;
     let y = 0;
     for (const code of this.held) {
@@ -49,14 +50,16 @@ export class InputController {
       x += k[0];
       y += k[1];
     }
-    if (x || y) this.view.rig.pan(x * 900 * dt, y * 900 * dt, this.view.canvas.clientHeight);
+    if (x || y) view.rig.pan(x * 1000 * dt, y * 1000 * dt, view.canvas.clientHeight);
     const turn = (this.held.has('KeyQ') ? 1 : 0) - (this.held.has('KeyE') ? 1 : 0);
-    if (turn) this.view.rig.rotate(turn * 330 * dt, 0);
+    if (turn) view.rig.rotate(turn * 330 * dt, 0);
 
-    if (this.cursor && !this.drag) {
-      const id = this.view.picker.pick(this.cursor.x, this.cursor.y);
-      this.client.set('hovered', id);
-      this.view.canvas.style.cursor = id ? 'pointer' : 'default';
+    client.view = view.picker.footprint();
+    view.cursor = this.pointer && client.mode.type === 'place' ? view.picker.ground(this.pointer.x, this.pointer.y) : null;
+    if (this.pointer && !this.drag) {
+      const id = client.mode.type === 'place' ? 0 : view.picker.pick(this.pointer.x, this.pointer.y);
+      client.set('hovered', id);
+      view.canvas.style.cursor = client.mode.type === 'attackMove' ? 'crosshair' : id ? 'pointer' : 'default';
     }
   }
 
@@ -71,7 +74,7 @@ export class InputController {
   };
 
   private move = (e: PointerEvent): void => {
-    this.cursor = { x: e.offsetX, y: e.offsetY };
+    this.pointer = { x: e.offsetX, y: e.offsetY };
     const d = this.drag;
     if (!d) return;
     const dx = e.offsetX - d.x;
@@ -82,46 +85,55 @@ export class InputController {
     // Wait for a deliberate drag, so a right-click can also give an order.
     if (d.mode === 'rotate' && d.moved) this.view.rig.rotate(dx, dy);
     else if (d.mode === 'pan') this.view.rig.pan(dx, dy, this.view.canvas.clientHeight);
-    else if (d.moved) this.client.set('dragBox', { x0: d.x0, y0: d.y0, x1: d.x, y1: d.y });
+    else if (d.moved && this.client.mode.type === 'normal') this.client.set('dragBox', { x0: d.x0, y0: d.y0, x1: d.x, y1: d.y });
   };
 
   private up = (e: PointerEvent): void => {
     const d = this.drag;
     this.endDrag();
-    if (d?.orders && !d.moved) this.order(e.offsetX, e.offsetY);
-    if (d?.mode !== 'select') return;
-    if (d.moved) {
-      this.client.select(this.view.picker.pickBox(d.x0, d.y0, e.offsetX, e.offsetY), e.shiftKey);
+    const { client, view } = this;
+    if (!d) return;
+    if (d.orders) {
+      if (d.moved) return;
+      // The usual way out of placing or aiming.
+      if (client.mode.type !== 'normal') client.set('mode', { type: 'normal' });
+      else this.order(e.offsetX, e.offsetY);
       return;
     }
-    const id = this.view.picker.pick(e.offsetX, e.offsetY);
-    if (id || !e.shiftKey) this.client.select(id ? [id] : [], e.shiftKey);
+    if (d.mode !== 'select') return;
+    if (client.mode.type === 'place') {
+      const at = view.picker.ground(e.offsetX, e.offsetY);
+      if (at) client.place(at, e.shiftKey);
+      return;
+    }
+    if (client.mode.type === 'attackMove') return this.order(e.offsetX, e.offsetY);
+    if (d.moved) {
+      const own = view.picker.pickBox(d.x0, d.y0, e.offsetX, e.offsetY).filter((u) => u.owner === PLAYER);
+      // Dragging over an army should not pull the harvesters out of the fields.
+      const armed = own.filter((u) => u.def.weapon);
+      client.select((armed.length ? armed : own).map((u) => u.id), e.shiftKey);
+      return;
+    }
+    const id = view.picker.pick(e.offsetX, e.offsetY);
+    if (id || !e.shiftKey) client.select(id ? [id] : [], e.shiftKey);
   };
 
-  /** Right-click: attack a hostile, otherwise move there. */
+  /** Double-click takes every unit of that kind in view. */
+  private twice = (e: MouseEvent): void => {
+    const { client, view } = this;
+    const hit = client.world.entities.get(view.picker.pick(e.offsetX, e.offsetY));
+    if (hit?.type !== 'unit' || hit.owner !== PLAYER) return;
+    const { clientWidth: w, clientHeight: h } = view.canvas;
+    client.select(view.picker.pickBox(0, 0, w, h).filter((u) => u.kind === hit.kind && u.owner === PLAYER).map((u) => u.id));
+  };
+
   private order(x: number, y: number): void {
     const { client, view } = this;
-    const { sim } = client;
-    const target = sim.entities.get(view.picker.pick(x, y));
-    if ((target?.kind === 'ship' || target?.kind === 'wing') && target.owner === 'ascendancy') {
-      if (commands.attack(sim, client.selection, target.id)) this.confirm('attack', view.position(target));
-      return;
-    }
-    const own = client.selected().filter((e) => (e.kind === 'ship' || e.kind === 'wing') && e.owner === 'union');
-    if (!own.length) return;
-    if (target?.kind === 'planet') {
-      const to = commands.visit(sim, client.selection, target);
-      if (to) this.confirm('move', new THREE.Vector3(to.x, to.y, to.z));
-      return;
-    }
-    const height = own.reduce((n, e) => n + e.position.y, 0) / own.length;
-    const at = view.picker.groundPoint(x, y, height);
-    if (commands.move(sim, client.selection, at)) this.confirm('move', at);
-  }
-
-  private confirm(kind: 'move' | 'attack', at: THREE.Vector3): void {
-    this.view.mark(at, kind === 'attack');
-    this.client.events.emit('order', { kind });
+    const id = view.picker.pick(x, y);
+    const at = client.world.entities.get(id) ?? view.picker.ground(x, y);
+    if (!at) return;
+    const kind = client.order(at, id);
+    if (kind) view.mark(at, kind === 'attack');
   }
 
   private endDrag(): void {
@@ -131,10 +143,12 @@ export class InputController {
 
   private wheel = (e: WheelEvent): void => {
     e.preventDefault();
+    if (this.client.screen !== 'play') return;
     const lines = e.deltaMode === 1 ? 32 : 1;
     // Trackpad pinches arrive as ctrl+wheel with small deltas.
     const delta = Math.max(-240, Math.min(240, e.deltaY * lines)) * (e.ctrlKey ? 0.011 : 0.0016);
-    this.view.rig.zoom(Math.exp(delta), this.view.picker.ray(e.offsetX, e.offsetY));
+    const at = this.view.picker.ground(e.offsetX, e.offsetY);
+    this.view.rig.zoom(Math.exp(delta), at && this.view.toWorld(at));
   };
 
   private key = (e: KeyboardEvent): void => {
@@ -148,22 +162,26 @@ export class InputController {
     }
     if (e.repeat) return;
     const { client } = this;
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit) return e.shiftKey ? client.assignGroup(Number(digit[1])) : client.recallGroup(Number(digit[1]));
     switch (e.code) {
-      case 'Digit1': return client.events.emit('view', { preset: 'system' });
-      case 'Digit2': return client.events.emit('view', { preset: 'fleet' });
-      case 'Digit3': return client.events.emit('view', { preset: 'flagship' });
-      case 'Digit4': return client.events.emit('view', { preset: 'battle' });
-      case 'KeyB': return client.sim.battle === 'calm' ? client.begin() : undefined;
-      case 'KeyG': return client.select(client.sim.fleet('union').map((s) => s.id));
-      case 'KeyX': return commands.hold(client.sim, client.selection);
-      case 'KeyF': {
-        const [id] = client.selection;
-        if (id) client.events.emit('focus', { id });
+      case 'KeyG': return client.select(client.army().map((u) => u.id));
+      case 'KeyT': return client.selectedUnits().length ? client.set('mode', { type: 'attackMove' }) : undefined;
+      case 'KeyX': return client.stop();
+      case 'KeyF': return client.focusSelection();
+      case 'Space': {
+        // Space would otherwise press whichever button was clicked last.
+        e.preventDefault();
+        const to = client.alarm ?? client.world.nearestOf(client.world.places.home, PLAYER);
+        if (to) client.events.emit('focus', { x: to.x, y: to.y });
         return;
       }
       case 'KeyP': return client.set('paused', !client.paused);
       case 'KeyH': return client.set('hudHidden', !client.hudHidden);
-      case 'Escape': return client.hudHidden ? client.set('hudHidden', false) : client.select([]);
+      case 'Escape':
+        if (client.hudHidden) client.set('hudHidden', false);
+        else if (client.mode.type !== 'normal') client.set('mode', { type: 'normal' });
+        else client.select([]);
     }
   };
 }

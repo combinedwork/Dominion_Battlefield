@@ -1,16 +1,21 @@
+import { BUILDINGS, PLAYER, RULES } from '../config/definitions';
+import type { BuildingKind, UnitKind } from '../config/definitions';
 import { Emitter } from '../core/Emitter';
-import { FleetSim } from '../fleet/FleetSim';
-import type { FleetEntity } from '../fleet/FleetSim';
-import type { Mission } from '../fleet/mission';
-import { SKIRMISH } from '../fleet/scenario';
-import { CAMPAIGN } from '../story/campaign';
+import type { Vec } from '../core/vec';
+import { commands } from '../sim/commands';
+import type { Building, Entity, Unit } from '../sim/entities';
+import type { Mission } from '../sim/mission';
+import { World } from '../sim/World';
+import { CAMPAIGN, SKIRMISH } from '../story/campaign';
 import { loadProgress, saveProgress } from './progress';
 import { loadSound, saveSound } from './soundSettings';
 import type { SoundSettings } from './soundSettings';
 
-export type ViewPreset = 'system' | 'battle' | 'fleet' | 'flagship';
 /** What is over the battlefield: the title menu, the mission list with its briefing, or nothing. */
 export type Screen = 'title' | 'campaign' | 'play';
+/** What the next click on the ground means. */
+export type PointerMode = { type: 'normal' } | { type: 'place'; kind: BuildingKind } | { type: 'attackMove' };
+export type Quality = 'auto' | 'high' | 'performance';
 export interface RadioMessage {
   id: number;
   speaker: string;
@@ -18,39 +23,39 @@ export interface RadioMessage {
   /** Simulation time at which it fades. */
   until: number;
 }
-export type Quality = 'auto' | 'high' | 'performance';
-
-export interface ScreenPoint {
-  x: number;
-  y: number;
-  visible: boolean;
-  /** Projected radius in CSS pixels. */
-  size: number;
-}
 
 interface ClientEvents {
-  /** Move the camera to frame an entity. */
-  focus: { id: number };
-  view: { preset: ViewPreset };
+  /** A different battlefield is now `client.world`. */
+  world: Record<string, never>;
+  /** Move the camera to a point on the ground. */
+  focus: Vec;
   /** The player gave an order that was obeyed. */
   order: { kind: 'move' | 'attack' };
-  /** After every rendered frame, for HUD elements that track objects in space. */
-  frame: { project: (e: FleetEntity) => ScreenPoint; cameraDistance: number };
 }
+
+const STEP = 1 / RULES.tickRate;
 
 /**
  * State shared by the scene, input and React HUD. The simulation does not know about it, and the
  * renderer and HUD only talk to each other through it.
  */
 export class GameClient {
-  readonly sim = new FleetSim();
+  world: World;
   readonly events = new Emitter<ClientEvents>();
   readonly selection = new Set<number>();
+  readonly groups = new Map<number, number[]>();
+  /** Pictures of everything that can be built, as data URLs. */
+  readonly icons: Partial<Record<BuildingKind | UnitKind, string>> = {};
   screen: Screen = 'title';
+  mode: PointerMode = { type: 'normal' };
   /** Completed missions. */
   readonly done = loadProgress();
   sound = loadSound();
   radio: RadioMessage[] = [];
+  /** Where the base was last hit, for the map and the space bar. */
+  alarm: (Vec & { time: number }) | null = null;
+  /** Corners of the camera's view on the ground, for the map. */
+  view: Vec[] = [];
   hovered = 0;
   paused = false;
   hudHidden = false;
@@ -61,30 +66,17 @@ export class GameClient {
   private accumulator = 0;
   private sinceRefresh = 0;
   private version = 0;
+  private messages = 0;
   private listeners = new Set<() => void>();
 
   constructor() {
-    this.sim.events.on('battle', ({ state }) => {
-      if (state === 'victory' && this.sim.mission !== SKIRMISH) {
-        this.done.add(this.sim.mission.id);
-        saveProgress(this.done);
-      }
-      this.changed();
-    });
-    let id = 0;
-    this.sim.events.on('radio', ({ speaker, text }) => {
-      this.radio = [...this.radio.slice(-2), { id: id++, speaker, text, until: this.sim.time + 7 + text.length * 0.06 }];
-      this.changed();
-    });
-    this.sim.events.on('stage', () => this.changed());
-    this.sim.events.on('destroyed', ({ ship }) => {
-      this.selection.delete(ship.id);
-      this.changed();
-    });
-    this.sim.events.on('reset', () => {
-      this.selection.clear();
-      this.radio = [];
-    });
+    this.world = this.open(SKIRMISH);
+    this.parade();
+  }
+
+  /** True while the battle moves. */
+  get running(): boolean {
+    return !this.paused && this.screen !== 'campaign';
   }
 
   /** A mission opens once the one before it is done. */
@@ -94,35 +86,27 @@ export class GameClient {
 
   /** Sets a mission up behind its briefing. */
   brief(mission: Mission): void {
-    this.paused = false;
-    this.screen = 'campaign';
-    this.sim.reset(mission);
+    this.enter('campaign', mission);
   }
 
-  /** Leaves the menus and starts fighting. */
+  /** Leaves the briefing and starts the clock. */
   begin(): void {
     this.screen = 'play';
-    this.sim.startBattle();
+    this.changed();
   }
 
-  /** Runs the same mission again from the top. */
   retry(): void {
-    this.paused = false;
-    this.sim.reset();
-    this.begin();
+    this.enter('play', this.world.mission);
   }
 
   skirmish(): void {
-    this.paused = false;
-    this.screen = 'play';
-    this.sim.reset(SKIRMISH);
+    this.enter('play', SKIRMISH);
   }
 
-  /** Back to the title, with the fleets on patrol behind it. */
+  /** Back to the title, with a battle under way behind it. */
   leave(): void {
-    this.paused = false;
-    this.screen = 'title';
-    this.sim.reset(SKIRMISH);
+    this.enter('title', SKIRMISH);
+    this.parade();
   }
 
   /** Store contract for React's useSyncExternalStore. */
@@ -133,36 +117,152 @@ export class GameClient {
   getVersion = (): number => this.version;
 
   update(seconds: number): void {
-    if (this.paused) return;
-    this.accumulator += Math.min(seconds, 0.25);
-    while (this.accumulator >= FleetSim.STEP) {
-      this.accumulator -= FleetSim.STEP;
-      this.sim.step();
+    if (!this.running) return;
+    // Cap catch-up after a stall, or a slow machine would only fall further behind.
+    this.accumulator += Math.min(seconds, 0.12);
+    while (this.accumulator >= STEP) {
+      this.accumulator -= STEP;
+      this.world.step(STEP);
     }
-    this.alpha = this.accumulator / FleetSim.STEP;
-    // Damage changes constantly; the HUD only needs to follow a few times a second.
+    this.alpha = this.accumulator / STEP;
+    if (this.screen === 'title' && (this.world.status !== 'playing' || this.world.time > 170)) this.leave();
+    // Damage and energy change constantly; the HUD only needs to follow a few times a second.
     this.sinceRefresh += seconds;
-    if (this.sinceRefresh > (this.sim.battle === 'engaged' ? 0.25 : 1)) {
+    if (this.sinceRefresh > 0.2) {
       this.sinceRefresh = 0;
-      this.radio = this.radio.filter((r) => r.until > this.sim.time);
+      this.radio = this.radio.filter((r) => r.until > this.world.time);
       this.changed();
     }
   }
 
   select(ids: Iterable<number>, add = false): void {
     if (!add) this.selection.clear();
-    for (const id of ids) {
-      if (add && this.selection.has(id)) this.selection.delete(id);
-      else this.selection.add(id);
-    }
+    const list = [...ids];
+    // Shift-clicking one selected thing drops it; shift-dragging only ever adds.
+    if (add && list.length === 1 && this.selection.has(list[0])) this.selection.delete(list[0]);
+    else for (const id of list) this.selection.add(id);
     this.changed();
   }
 
-  selected(): FleetEntity[] {
-    return [...this.selection].map((id) => this.sim.entities.get(id)).filter((e): e is FleetEntity => !!e);
+  selected(): Entity[] {
+    return [...this.selection].map((id) => this.world.entities.get(id)).filter((e): e is Entity => !!e);
   }
 
-  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox'>(key: K, value: this[K]): void {
+  selectedUnits(): Unit[] {
+    return this.selected().filter((e): e is Unit => e.type === 'unit' && e.owner === PLAYER);
+  }
+
+  selectedBuilding(): Building | null {
+    const e = this.selected()[0];
+    return this.selection.size === 1 && e?.type === 'building' && e.owner === PLAYER ? e : null;
+  }
+
+  /** Every armed unit the player has. */
+  army(): Unit[] {
+    return this.world.units(PLAYER).filter((u) => u.def.weapon);
+  }
+
+  assignGroup(n: number): void {
+    this.groups.set(n, this.selectedUnits().map((u) => u.id));
+    this.changed();
+  }
+
+  /** Selects a group; asking for the one already selected goes to it. */
+  recallGroup(n: number): void {
+    const ids = (this.groups.get(n) ?? []).filter((id) => this.world.entities.has(id));
+    if (!ids.length) return;
+    const same = ids.length === this.selection.size && ids.every((id) => this.selection.has(id));
+    if (same) this.focusSelection();
+    else this.select(ids);
+  }
+
+  focusSelection(): void {
+    const all = this.selected();
+    if (!all.length) return;
+    this.events.emit('focus', { x: all.reduce((n, e) => n + e.x, 0) / all.length, y: all.reduce((n, e) => n + e.y, 0) / all.length });
+  }
+
+  /** Right-click on the ground, on something, or on the map. Returns what was ordered. */
+  order(at: Vec, targetId = 0): 'move' | 'attack' | null {
+    const { world, selection } = this;
+    const target = world.entities.get(targetId);
+    const kind = this.issue(at, target);
+    if (kind) this.events.emit('order', { kind });
+    if (this.mode.type === 'attackMove') this.set('mode', { type: 'normal' });
+    if (selection.size) this.changed();
+    return kind;
+  }
+
+  private issue(at: Vec, target?: Entity): 'move' | 'attack' | null {
+    const { world, selection } = this;
+    const building = this.selectedBuilding();
+    if (building) {
+      if (!building.def.produces) return null;
+      commands.setRally(world, building.id, at);
+      return 'move';
+    }
+    const units = this.selectedUnits();
+    if (!units.length) return null;
+    if (target && target.owner !== PLAYER) {
+      if (!units.some((u) => u.def.weapon)) return null;
+      commands.attack(world, selection, target.id);
+      return 'attack';
+    }
+    if (this.mode.type === 'attackMove') {
+      commands.attackMove(world, selection, at);
+      return 'attack';
+    }
+    const tile = world.map.index(Math.floor(at.x), Math.floor(at.y));
+    const diggers = units.filter((u) => u.def.capacity).map((u) => u.id);
+    if (diggers.length && world.map.crystals[tile] > 0) {
+      commands.harvest(world, diggers, at);
+      commands.move(world, units.filter((u) => !u.def.capacity).map((u) => u.id), at);
+    } else if (diggers.length && target?.type === 'building' && target.def.dropoff) commands.returnCargo(world, diggers);
+    else commands.move(world, selection, at);
+    return 'move';
+  }
+
+  /** Places the building in hand. Returns false if it does not fit there. */
+  place(at: Vec, keep: boolean): boolean {
+    if (this.mode.type !== 'place') return false;
+    const { kind } = this.mode;
+    const { w, h } = BUILDINGS[kind];
+    if (!commands.placeBuilding(this.world, kind, Math.round(at.x - w / 2), Math.round(at.y - h / 2))) {
+      this.say('Command', commands.buildBlocker(this.world, kind) ?? 'Build on clear, level ground close to your base.');
+      return false;
+    }
+    this.events.emit('order', { kind: 'move' });
+    if (!keep || commands.buildBlocker(this.world, kind)) this.mode = { type: 'normal' };
+    this.changed();
+    return true;
+  }
+
+  build(kind: BuildingKind): void {
+    this.set('mode', this.mode.type === 'place' && this.mode.kind === kind ? { type: 'normal' } : { type: 'place', kind });
+  }
+
+  train(kind: UnitKind, count = 1): void {
+    for (let i = 0; i < count; i++) commands.queueUnit(this.world, kind);
+    this.changed();
+  }
+
+  cancel(kind: UnitKind): void {
+    commands.cancelUnit(this.world, kind);
+    this.changed();
+  }
+
+  sell(id: number): void {
+    commands.sell(this.world, id);
+    this.selection.delete(id);
+    this.changed();
+  }
+
+  stop(): void {
+    commands.stop(this.world, this.selection);
+    this.changed();
+  }
+
+  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox' | 'mode'>(key: K, value: this[K]): void {
     if (this[key] === value) return;
     this[key] = value;
     this.changed();
@@ -172,6 +272,63 @@ export class GameClient {
     this.sound = { ...this.sound, ...change };
     saveSound(this.sound);
     this.changed();
+  }
+
+  private enter(screen: Screen, mission: Mission): void {
+    this.screen = screen;
+    this.paused = false;
+    this.world = this.open(mission);
+    this.events.emit('world', {});
+    this.changed();
+  }
+
+  private open(mission: Mission): World {
+    const world = new World(mission);
+    this.selection.clear();
+    this.groups.clear();
+    this.radio = [];
+    this.alarm = null;
+    this.hovered = 0;
+    this.mode = { type: 'normal' };
+    this.accumulator = this.alpha = 0;
+    world.events.on('gameOver', ({ victory }) => {
+      if (this.screen !== 'play') return;
+      this.mode = { type: 'normal' };
+      if (victory && mission !== SKIRMISH) {
+        this.done.add(mission.id);
+        saveProgress(this.done);
+      }
+      this.changed();
+    });
+    world.events.on('radio', ({ speaker, text }) => this.say(speaker, text));
+    world.events.on('stage', () => this.changed());
+    world.events.on('arrived', ({ units }) => {
+      this.alarm = { x: units[0].x, y: units[0].y, time: world.time };
+    });
+    world.events.on('destroyed', ({ entity }) => {
+      this.selection.delete(entity.id);
+      if (this.hovered === entity.id) this.hovered = 0;
+    });
+    world.events.on('damaged', ({ entity: e }) => {
+      if (e.owner !== PLAYER || (e.type === 'unit' && e.def.weapon)) return;
+      const quiet = !this.alarm || world.time - this.alarm.time > 25;
+      this.alarm = { x: e.x, y: e.y, time: world.time };
+      if (quiet) this.say('Command', `${e.name || e.def.name} under attack. Press Space to go there.`);
+    });
+    world.events.on('constructionComplete', ({ building: b }) => b.owner === PLAYER && this.say('Command', `${b.def.name} ready.`, 4));
+    return world;
+  }
+
+  private say(speaker: string, text: string, seconds = 7 + text.length * 0.06): void {
+    this.radio = [...this.radio.slice(-2), { id: this.messages++, speaker, text, until: this.world.time + seconds }];
+    this.changed();
+  }
+
+  /** The title screen's battle: the whole army goes for the middle of the field. */
+  private parade(): void {
+    commands.attackMove(this.world, this.army().map((u) => u.id), this.world.places.centre);
+    // Open on the fight, not on the march to it.
+    for (let i = 0; i < 13 * RULES.tickRate; i++) this.world.step(STEP);
   }
 
   private changed(): void {

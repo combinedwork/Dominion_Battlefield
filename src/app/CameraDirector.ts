@@ -1,97 +1,68 @@
-import * as THREE from 'three';
-import type { ShipEntity } from '../fleet/FleetSim';
-import { THEATRES, nearestTheatre } from '../fleet/system';
-import type { Vec3 } from '../fleet/system';
-import { distance } from '../fleet/vector';
+import { PLAYER } from '../config/definitions';
+import type { Vec } from '../core/vec';
 import type { CameraRig } from '../scene/CameraRig';
-import { renderPosition } from '../scene/interpolate';
-import type { GameClient, ViewPreset } from './GameClient';
+import { TILE } from '../scene/terrain/Heightfield';
+import type { GameClient, Screen } from './GameClient';
 
-/** Heading-relative camera poses, so presets look the same wherever the fleet is on its orbit. */
-const POSES: Record<ViewPreset, { yaw: number; pitch: number; distance: number }> = {
-  system: { yaw: 0.9, pitch: 0.52, distance: 38000 },
-  battle: { yaw: 0, pitch: 0.62, distance: 5200 },
-  fleet: { yaw: 0.62, pitch: 0.2, distance: 460 },
-  flagship: { yaw: 0.5, pitch: 0.12, distance: 175 },
-};
+/** Nearly north-up, so the view and the map agree, but turned enough to show buildings at an angle. */
+const HOME_YAW = -0.38;
 
-/** Ships in hyperspace count where they are heading, or the view would lurch into deep space. */
-const destination = (s: ShipEntity): Vec3 => (s.order.type === 'warp' ? s.order.to : s.position);
-
-/** Turns focus and preset requests into camera moves. */
+/** Moves the camera when the player is not: titles, briefings, mission starts and jumps across the map. */
 export class CameraDirector {
+  private screen: Screen | null = null;
+  private drift = 0;
+  private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   constructor(private client: GameClient, private rig: CameraRig) {
-    client.events.on('focus', ({ id }) => this.focus(id));
-    client.sim.events.on('battle', ({ state }) => {
-      if (state === 'engaged') this.frameBattle(false);
-      else if (state === 'calm') this.show('fleet');
-    });
-    client.events.on('view', ({ preset }) => this.show(preset));
+    client.events.on('focus', (p) => this.rig.glide(this.scene(p), 7));
+    client.events.on('world', () => (this.screen = null));
   }
 
-  intro(): void {
-    this.track(this.client.sim.flagship.id);
-    const pose = this.pose('fleet');
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.rig.place(pose.yaw, pose.pitch, pose.distance);
-      return;
+  update(dt: number): void {
+    const { client, rig } = this;
+    if (client.screen !== this.screen) {
+      const from = this.screen;
+      this.screen = client.screen;
+      this.frame(from === 'campaign');
     }
-    this.rig.place(pose.yaw - 0.75, pose.pitch + 0.3, 5200);
-    this.rig.glide(pose, 0.75);
+    if (client.screen === 'play' || this.still) return;
+    this.drift += dt * 0.018;
+    rig.glide({ yaw: this.drift, ...(client.screen === 'title' ? this.scene(this.front()) : {}) }, 1.2);
   }
 
-  private show(preset: ViewPreset): void {
-    if (preset === 'battle') return this.frameBattle(true);
-    this.world = -1;
-    const { sim } = this.client;
-    // Once the flagship is lost, the views move to the next surviving ship.
-    const lead = sim.entities.has(sim.flagship.id) ? sim.flagship : sim.fleet('union')[0];
-    this.track(preset === 'system' || !lead ? sim.planets[0].id : lead.id);
-    this.rig.glide(this.pose(preset));
+  private frame(fromBriefing: boolean): void {
+    const { client, rig } = this;
+    const { world } = client;
+    if (client.screen === 'title') {
+      this.drift = HOME_YAW + 0.85;
+      const p = this.scene(this.front());
+      rig.place(p.x, p.z, this.drift, 125, -0.1);
+    } else if (client.screen === 'campaign') {
+      const p = this.scene(world.runner.goal() ?? world.places.centre);
+      this.drift = HOME_YAW;
+      rig.place(p.x, p.z, this.drift, 230, -0.25);
+    } else {
+      const army = client.army()[0];
+      const p = this.scene(army ? { x: army.x - 1, y: army.y } : world.nearestOf(world.places.home, PLAYER) ?? world.places.home);
+      if (!fromBriefing || this.still) rig.place(p.x, p.z, HOME_YAW, 175);
+      else {
+        rig.place(p.x, p.z, HOME_YAW, 420);
+        rig.glide({ distance: 175 }, 2.2);
+      }
+    }
   }
 
-  /** Frames the fighting at one world. Asking again moves on to the next world with ships at it. */
-  private frameBattle(next: boolean): void {
-    const { sim } = this.client;
-    const at = (world: number): Vec3[] => sim.ships.map(destination).filter((p) => nearestTheatre(p) === THEATRES[world]);
-    const worlds = THEATRES.map((_, i) => i).filter((i) => at(i).length);
-    if (!worlds.length) return;
-    // A battle opens on the flagship's world.
-    const home = THEATRES.indexOf(nearestTheatre(sim.flagship.position));
-    this.world = next ? (worlds.find((i) => i > this.world) ?? worlds[0]) : home;
-    const { world } = this;
-    const { body } = THEATRES[world];
-    const centre = (out: THREE.Vector3): THREE.Vector3 => {
-      const all = at(world);
-      if (!all.length) return out;
-      out.set(0, 0, 0);
-      for (const p of all) out.add(p as THREE.Vector3);
-      return out.divideScalar(all.length);
-    };
-    const smooth = centre(new THREE.Vector3());
-    const now = smooth.clone();
-    this.rig.follow((out) => out.copy(smooth.lerp(centre(now), 0.02)));
-    const spread = Math.max(700, ...at(world).map((p) => distance(p, smooth)));
-    // Camera sits on the planet's side of the line, a little off axis.
-    const yaw = Math.atan2(body.position.x - smooth.x, body.position.z - smooth.z) + 0.35;
-    this.rig.glide({ yaw, pitch: 0.55, distance: Math.min(7000, spread * 2.1) }, 1.6);
-  }
-  private world = -1;
-
-  private focus(id: number): void {
-    const e = this.client.sim.entities.get(id);
-    if (!e) return;
-    this.track(id);
-    this.rig.glide({ distance: e.kind === 'wing' ? 55 : e.radius * (e.kind === 'planet' ? 4 : 3.1) });
+  /** Middle of the army that is attacking. */
+  private front(): Vec {
+    const { world } = this.client;
+    const army = this.client.army();
+    if (!army.length) return world.places.centre;
+    const lead = [...army].sort((a, b) => b.x - b.y - (a.x - a.y)).slice(0, 18);
+    return { x: lead.reduce((n, u) => n + u.x, 0) / lead.length + 2, y: lead.reduce((n, u) => n + u.y, 0) / lead.length - 2 };
   }
 
-  private pose(preset: ViewPreset): { yaw: number; pitch: number; distance: number } {
-    const p = POSES[preset];
-    return preset === 'system' ? p : { ...p, yaw: p.yaw + this.client.sim.flagship.heading };
-  }
-
-  private track(id: number): void {
-    const e = this.client.sim.entities.get(id)!;
-    this.rig.follow((out) => (e.kind === 'ship' && e.order.type === 'warp' ? out.copy(e.order.to as THREE.Vector3) : renderPosition(e, this.client.alpha, out)));
+  private scene(p: Vec): { x: number; z: number } {
+    const half = this.client.world.map.size / 2;
+    return { x: (p.x - half) * TILE, z: (p.y - half) * TILE };
   }
 }

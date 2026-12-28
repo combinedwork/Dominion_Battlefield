@@ -1,15 +1,19 @@
-import type { BuildingDef, BuildingKind, Owner, UnitDef, UnitKind } from '../config/definitions';
-import type { Vec } from '../core/iso';
+import type { BuildingDef, BuildingKind, Owner, UnitDef, UnitKind, WeaponStyle } from '../config/definitions';
+import type { Vec } from '../core/vec';
 
 export type Order =
   | { type: 'idle' }
   | { type: 'move'; x: number; y: number }
   | { type: 'attackMove'; x: number; y: number }
   | { type: 'attack'; targetId: number }
+  /** Holds a post, chasing intruders a short way. */
+  | { type: 'guard'; x: number; y: number; back?: boolean }
   | { type: 'harvest'; phase: 'seek' | 'toField' | 'gather' | 'toDrop' | 'unload'; tile: number; wait: number };
 
 interface EntityBase {
   id: number;
+  /** Empty unless the mission refers to it. */
+  name: string;
   owner: Owner;
   hp: number;
   maxHp: number;
@@ -60,6 +64,9 @@ export interface Projectile {
   id: number;
   x: number;
   y: number;
+  /** Where it was fired from. */
+  fromX: number;
+  fromY: number;
   prevX: number;
   prevY: number;
   tx: number;
@@ -69,7 +76,8 @@ export interface Projectile {
   owner: Owner;
   damage: number;
   speed: number;
-  style: 'bolt' | 'shell';
+  style: WeaponStyle;
+  splash: number;
 }
 
 /** Distance from a point to an entity's edge (0 when inside). */

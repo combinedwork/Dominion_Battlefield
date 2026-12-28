@@ -1,0 +1,256 @@
+import * as THREE from 'three';
+import { fbm } from '../../core/noise';
+import { Terrain } from '../../sim/GameMap';
+import type { Biome, GameMap } from '../../sim/GameMap';
+import { DETAIL, TILE, WATER_LEVEL } from './Heightfield';
+import type { Heightfield } from './Heightfield';
+import type { GroundTextures } from './noiseTexture';
+
+const CHUNK = 20;
+/** Tiles of scenery beyond the edge of the map. */
+const BEYOND = 80;
+
+/** Colour of the ground per biome: `wn` world normal, `n1`..`n3` noise from broad to fine, `rock`, `wet` and `plate` masks. */
+const GROUND: Record<Biome, string> = {
+  green: /* glsl */ `
+    vec3 grass = mix(vec3(0.085, 0.115, 0.032), vec3(0.17, 0.175, 0.06), smoothstep(0.35, 0.65, n1.r));
+    grass = mix(grass, vec3(0.045, 0.075, 0.024), smoothstep(0.5, 0.68, n2.a) * 0.75);
+    vec3 dirt = mix(vec3(0.19, 0.135, 0.08), vec3(0.28, 0.21, 0.135), n2.g);
+    col = mix(grass, dirt, smoothstep(0.55, 0.66, n1.a * 0.7 + n2.r * 0.3));
+    col = mix(col, vec3(0.36, 0.3, 0.2), smoothstep(-0.9, 0.1, wet) * smoothstep(5.0, 1.5, vGround.y - water));
+    vec3 cliff = mix(vec3(0.12, 0.105, 0.092), vec3(0.27, 0.235, 0.195), strata);
+    col = mix(col, cliff, steep);
+    rough = 0.95;`,
+  ash: /* glsl */ `
+    col = mix(vec3(0.05, 0.045, 0.046), vec3(0.15, 0.105, 0.085), smoothstep(0.38, 0.62, n1.r));
+    // Old lava, cracked as it cooled.
+    float crust = smoothstep(0.5, 0.62, n1.b * 0.4 + n2.a * 0.6);
+    col = mix(col, vec3(0.032, 0.03, 0.033) * (0.6 + n2.g), crust * 0.85);
+    col = mix(col, vec3(0.2, 0.19, 0.19), smoothstep(0.52, 0.68, n1.a) * 0.75);
+    vec3 cliff = mix(vec3(0.05, 0.042, 0.042), vec3(0.15, 0.085, 0.06), strata);
+    col = mix(col, cliff, steep);
+    float vein = smoothstep(0.72, 0.86, n1.b * 0.6 + n2.b * 0.4) * smoothstep(-0.5, 0.9, wet);
+    float shore = smoothstep(3.2, 0.2, vGround.y - water);
+    heat = (vec3(3.2, 0.65, 0.09) * vein + vec3(1.0, 0.16, 0.02) * shore * shore) * (1.0 - plate);
+    rough = 0.9;`,
+  ice: /* glsl */ `
+    col = mix(vec3(0.52, 0.6, 0.68), vec3(0.72, 0.77, 0.81), smoothstep(0.3, 0.65, n1.r));
+    float bare = smoothstep(0.55, 0.7, n1.a) * (1.0 - steep);
+    col = mix(col, vec3(0.2, 0.34, 0.43) + 0.12 * n2.b, bare * 0.8);
+    vec3 cliff = mix(vec3(0.13, 0.15, 0.18), vec3(0.34, 0.42, 0.5), strata);
+    col = mix(col, cliff, steep);
+    col = mix(col, vec3(0.72, 0.78, 0.83), steep * smoothstep(0.62, 0.8, wn.y + n2.r * 0.25));
+    rough = mix(0.85, 0.35, bare);`,
+};
+
+/** The battlefield's ground, the hills around it, and its water, lava or ice. */
+export class TerrainView {
+  readonly group = new THREE.Group();
+  private time = { value: 0 };
+
+  constructor(private field: Heightfield, private biome: Biome, private textures: GroundTextures) {
+    const material = this.groundMaterial();
+    const n = CHUNK * DETAIL;
+    const across = (field.n - 1) / n;
+    for (let cy = 0; cy < across; cy++) for (let cx = 0; cx < across; cx++) this.group.add(this.mesh(this.chunk(cx * n, cy * n, n), material));
+    this.group.add(this.mesh(this.surroundings(), material, false));
+    this.group.add(this.liquid());
+  }
+
+  update(time: number): void {
+    this.time.value = time;
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      (o.geometry as THREE.BufferGeometry).dispose();
+      (o.material as THREE.Material).dispose();
+    });
+  }
+
+  private mesh(g: THREE.BufferGeometry, m: THREE.Material, shadow = true): THREE.Mesh {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.receiveShadow = true;
+    mesh.castShadow = shadow;
+    return mesh;
+  }
+
+  private chunk(i0: number, j0: number, size: number): THREE.BufferGeometry {
+    const { field } = this;
+    const { n, heights, map } = field;
+    const side = size + 1;
+    const position = new Float32Array(side * side * 3);
+    const normal = new Float32Array(side * side * 3);
+    const mask = new Float32Array(side * side * 3);
+    const step = TILE / DETAIL;
+    const h = (i: number, j: number): number => heights[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
+    for (let j = 0, k = 0; j < side; j++) {
+      for (let i = 0; i < side; i++, k += 3) {
+        const gi = i0 + i;
+        const gj = j0 + j;
+        position.set([field.toWorld(gi / DETAIL), h(gi, gj), field.toWorld(gj / DETAIL)], k);
+        const v = new THREE.Vector3(h(gi - 1, gj) - h(gi + 1, gj), 2 * step, h(gi, gj - 1) - h(gi, gj + 1)).normalize();
+        normal.set([v.x, v.y, v.z], k);
+        mask.set([field.rock[gj * n + gi], this.nearWater(gi / DETAIL, gj / DETAIL), plate(map, gi / DETAIL, gj / DETAIL)], k);
+      }
+    }
+    const index: number[] = [];
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const a = j * side + i;
+        // Split along the flatter diagonal, which keeps cliff tops from looking serrated.
+        const cut = Math.abs(position[a * 3 + 1] - position[(a + side + 1) * 3 + 1]) < Math.abs(position[(a + 1) * 3 + 1] - position[(a + side) * 3 + 1]);
+        if (cut) index.push(a, a + side, a + side + 1, a, a + side + 1, a + 1);
+        else index.push(a, a + side, a + 1, a + 1, a + side, a + side + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    g.setAttribute('mask', new THREE.BufferAttribute(mask, 3));
+    g.setIndex(index);
+    return g;
+  }
+
+  /** 1 in water, falling to -1 a few tiles away from it. */
+  private nearWater(x: number, y: number): number {
+    const { map } = this.field;
+    let best = 4;
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const tx = Math.floor(x) + dx;
+        const ty = Math.floor(y) + dy;
+        if (map.inBounds(tx, ty) && map.terrain[map.index(tx, ty)] === Terrain.Water) best = Math.min(best, Math.hypot(tx + 0.5 - x, ty + 0.5 - y));
+      }
+    }
+    return 1 - best / 2;
+  }
+
+  /** Coarse mountains around the field, so it does not end at a drop. */
+  private surroundings(): THREE.BufferGeometry {
+    const { field } = this;
+    const { size } = field.map;
+    const step = 2;
+    const count = (size + BEYOND * 2) / step + 1;
+    const g = new THREE.PlaneGeometry(1, 1, count - 1, count - 1);
+    const p = g.getAttribute('position') as THREE.BufferAttribute;
+    const mask = new Float32Array(p.count * 3);
+    const index: number[] = [];
+    for (let j = 0; j < count; j++) {
+      for (let i = 0; i < count; i++) {
+        const x = i * step - BEYOND;
+        const y = j * step - BEYOND;
+        const out = Math.max(-x, -y, x - size, y - size);
+        const ramp = Math.min(1, Math.max(0, out) / 34);
+        const rise = ramp * ramp * (30 + 150 * fbm(x * 0.045, y * 0.045, 21, 5) ** 1.5) + Math.max(0, out) * 0.5 * fbm(x * 0.2, y * 0.2, 4, 3);
+        const k = j * count + i;
+        p.setXYZ(k, field.toWorld(x), field.at(x, y) + rise - (out <= 0 ? 2.5 : 0), field.toWorld(y));
+        mask.set([3, -1, 0], k * 3);
+        if (i === count - 1 || j === count - 1) continue;
+        const inside = Math.max(-x, -y, x + step - size, y + step - size) < -1;
+        if (!inside) index.push(k, k + count, k + 1, k + 1, k + count, k + count + 1);
+      }
+    }
+    g.setAttribute('mask', new THREE.BufferAttribute(mask, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  private groundMaterial(): THREE.MeshStandardMaterial {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal }, water: { value: WATER_LEVEL } });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 mask; varying vec3 vMask, vGround, vUp;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMask = mask; vGround = position; vUp = normal;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vMask, vGround, vUp; uniform sampler2D noiseMap, bumpMapping; uniform float water;
+          float rough; vec3 heat; vec3 wn;`)
+        .replace('#include <map_fragment>', /* glsl */ `
+          vec2 at = vGround.xz;
+          vec4 n1 = texture2D(noiseMap, at / 430.0), n2 = texture2D(noiseMap, at / 71.0), n3 = texture2D(noiseMap, at / 13.0);
+          wn = normalize(vUp);
+          // Seen from above, cliff faces would smear the texture downwards; there it is laid on from the side.
+          float side = smoothstep(0.86, 0.68, wn.y);
+          vec2 face = abs(wn.x) > abs(wn.z) ? vGround.zy : vGround.xy;
+          vec4 f2 = texture2D(noiseMap, face / 47.0), f3 = texture2D(noiseMap, face / 13.0);
+          n2 = mix(n2, f2, side); n3 = mix(n3, f3, side);
+          float wet = vMask.y, plate = smoothstep(0.3, 0.7, vMask.z);
+          float steep = smoothstep(0.88, 0.74, wn.y + (n2.g - 0.5) * 0.12);
+          float strata = clamp(0.5 + 0.35 * sin(vGround.y * 0.9 + n1.r * 9.0) + (n2.b - 0.5) * 0.9, 0.0, 1.0);
+          vec3 col; heat = vec3(0.0); rough = 0.95;
+          ${GROUND[this.biome]}
+          // Poured slabs under the bases.
+          vec2 slab = abs(fract(at / 16.0) - 0.5);
+          float seam = smoothstep(0.485, 0.497, max(slab.x, slab.y));
+          vec3 concrete = mix(vec3(0.17, 0.175, 0.18), vec3(0.25, 0.25, 0.245), n2.r) * (1.0 - 0.5 * seam);
+          col = mix(col, concrete, plate * (0.75 + 0.25 * n2.g));
+          col *= 0.62 + 0.76 * n3.g;
+          diffuseColor.rgb = col;`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
+        .replace('#include <normal_fragment_maps>', /* glsl */ `
+          vec2 b1 = texture2D(bumpMapping, vGround.xz / 34.0).xy - 0.5, b2 = texture2D(bumpMapping, vGround.xz / 7.0).xy - 0.5;
+          vec2 b = (b1 * 0.9 + b2 * 0.6) * (1.0 - 0.7 * smoothstep(0.3, 0.7, vMask.z));
+                    float side2 = smoothstep(0.86, 0.68, wn.y);
+          vec2 face2 = abs(wn.x) > abs(wn.z) ? vGround.zy : vGround.xy;
+          vec2 fb = (texture2D(bumpMapping, face2 / 31.0).xy - 0.5) * 1.6 + (texture2D(bumpMapping, face2 / 9.0).xy - 0.5) * 0.8;
+          vec3 across = abs(wn.x) > abs(wn.z) ? vec3(0.0, fb.y, fb.x) : vec3(fb.x, fb.y, 0.0);
+          vec3 bent = normalize(wn + mix(vec3(b.x, 0.0, b.y), across, side2));
+          normal = normalize((viewMatrix * vec4(bent, 0.0)).xyz);`)
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += heat;');
+    };
+    m.customProgramCacheKey = () => `ground-${this.biome}`;
+    return m;
+  }
+
+  private liquid(): THREE.Mesh {
+    const extent = (this.field.map.size + BEYOND) * TILE;
+    const g = new THREE.PlaneGeometry(extent, extent).rotateX(-Math.PI / 2);
+    const uniforms = { time: this.time, noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal } };
+    const lava = this.biome === 'ash';
+    const m = new THREE.MeshStandardMaterial({
+      color: { green: 0x0e3a40, ash: 0x140a08, ice: 0x5d8fae }[this.biome],
+      roughness: { green: 0.09, ash: 0.8, ice: 0.16 }[this.biome], metalness: 0,
+      transparent: this.biome === 'green', opacity: 0.86,
+    });
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D noiseMap, bumpMapping; uniform float time;')
+        .replace('#include <normal_fragment_maps>', this.biome === 'green' ? /* glsl */ `
+          vec2 r = texture2D(bumpMapping, vAt.xz / 46.0 + time * vec2(0.011, 0.007)).xy + texture2D(bumpMapping, vAt.xz / 29.0 - time * vec2(0.009, 0.012)).xy - 1.0;
+          normal = normalize((viewMatrix * vec4(r.x * 0.35, 1.0, r.y * 0.35, 0.0)).xyz);` : '')
+        .replace('#include <emissivemap_fragment>', lava ? /* glsl */ `
+          vec2 q = vAt.xz / 120.0;
+          vec2 flow = (texture2D(noiseMap, q * 0.7 + time * 0.0012).ra - 0.5) * 0.35;
+          float crust = texture2D(noiseMap, q + flow + time * vec2(0.0016, 0.0009)).b * 0.65 + texture2D(noiseMap, q * 3.1 - flow).b * 0.35;
+          float molten = smoothstep(0.42, 0.78, crust);
+          totalEmissiveRadiance += mix(vec3(0.28, 0.02, 0.003), vec3(3.6, 0.95, 0.14), molten * molten);` : '')
+        .replace('#include <map_fragment>', this.biome === 'ice' ? /* glsl */ `
+          float crack = smoothstep(0.62, 0.86, texture2D(noiseMap, vAt.xz / 90.0).b);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.84, 0.9), crack * 0.6 + 0.35 * texture2D(noiseMap, vAt.xz / 260.0).r);` : '');
+    };
+    m.customProgramCacheKey = () => `liquid-${this.biome}`;
+    const mesh = new THREE.Mesh(g, m);
+    mesh.position.y = WATER_LEVEL;
+    mesh.receiveShadow = !lava;
+    return mesh;
+  }
+}
+
+/** Share of base concrete around a point. */
+function plate(map: GameMap, x: number, y: number): number {
+  let sum = 0;
+  for (const [dx, dy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+    const tx = Math.floor(x + dx);
+    const ty = Math.floor(y + dy);
+    if (map.inBounds(tx, ty) && map.terrain[map.index(tx, ty)] === Terrain.Plate) sum += 0.25;
+  }
+  return sum;
+}
