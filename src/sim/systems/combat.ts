@@ -1,0 +1,156 @@
+import { angleDelta, turnTowards } from '../../core/math';
+import type { WeaponDef } from '../../config/definitions';
+import { distanceTo } from '../entities';
+import type { Entity, Unit } from '../entities';
+import type { World } from '../World';
+
+const TURRET_TURN = 5;
+
+export function updateCombat(world: World, dt: number): void {
+  for (const e of [...world.entities.values()]) {
+    const weapon = e.def.weapon;
+    if (!weapon) {
+      if (e.type === 'unit') e.aim = e.heading;
+      continue;
+    }
+    if (e.type === 'building' && e.progress < 1) continue;
+    e.cooldown = Math.max(0, e.cooldown - dt);
+    const target = e.type === 'unit' ? unitTarget(world, e, weapon, dt) : autoTarget(world, e, weapon.range);
+    aimAndFire(world, e, weapon, target, dt);
+  }
+  updateProjectiles(world, dt);
+}
+
+export function nearestHostile(world: World, e: Entity, range: number): Entity | null {
+  let best: Entity | null = null;
+  let bestScore = Infinity;
+  for (const o of world.entities.values()) {
+    if (o.owner === e.owner) continue;
+    const d = distanceTo(e.x, e.y, o);
+    if (d > range) continue;
+    // Shoot things that shoot back before harmless structures.
+    const score = d + (o.def.weapon ? 0 : 4);
+    if (score < bestScore) {
+      bestScore = score;
+      best = o;
+    }
+  }
+  return best;
+}
+
+/** Keeps the current target while it stays in range, otherwise finds a new one. */
+function autoTarget(world: World, e: Entity, range: number): Entity | null {
+  const current = world.entities.get(e.targetId);
+  const valid = current && distanceTo(e.x, e.y, current) <= range ? current : null;
+  // Structures are only a fallback target: keep looking for armed hostiles meanwhile.
+  return valid?.def.weapon ? valid : nearestHostile(world, e, range);
+}
+
+function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entity | null {
+  const order = u.order;
+  if (order.type === 'attack') {
+    const target = world.entities.get(order.targetId);
+    if (!target) {
+      u.order = { type: 'idle' };
+      u.path = [];
+      return null;
+    }
+    pursue(world, u, target, weapon, dt);
+    return target;
+  }
+  if (order.type === 'attackMove') {
+    const target = autoTarget(world, u, u.def.sight);
+    if (target) {
+      pursue(world, u, target, weapon, dt);
+      return target;
+    }
+    if (u.targetId) {
+      // The fight is over; resume the advance.
+      u.targetId = 0;
+      world.setPath(u, order);
+    } else if (!u.path.length) {
+      u.order = { type: 'idle' };
+    }
+    return null;
+  }
+  if (order.type === 'move' && !u.path.length) u.order = { type: 'idle' };
+  return autoTarget(world, u, weapon.range);
+}
+
+function pursue(world: World, u: Unit, target: Entity, weapon: WeaponDef, dt: number): void {
+  u.chaseTimer -= dt;
+  if (distanceTo(u.x, u.y, target) <= weapon.range * 0.95) {
+    u.path = [];
+    u.chaseTimer = 0;
+  } else if (u.chaseTimer <= 0) {
+    u.chaseTimer = 0.6;
+    world.setPath(u, target);
+  }
+}
+
+function aimAndFire(world: World, e: Entity, weapon: WeaponDef, target: Entity | null, dt: number): void {
+  e.targetId = target?.id ?? 0;
+  if (!target) {
+    if (e.type === 'unit') e.aim = turnTowards(e.aim, e.heading, TURRET_TURN * dt);
+    return;
+  }
+  const want = Math.atan2(target.y - e.y, target.x - e.x);
+  e.aim = turnTowards(e.aim, want, TURRET_TURN * dt);
+  if (e.cooldown > 0 || Math.abs(angleDelta(e.aim, want)) > 0.12) return;
+  if (distanceTo(e.x, e.y, target) > weapon.range) return;
+  e.cooldown = weapon.cooldown;
+  const x = e.x + Math.cos(want) * 0.55;
+  const y = e.y + Math.sin(want) * 0.55;
+  const projectile = world.addProjectile({
+    x, y, prevX: x, prevY: y, tx: target.x, ty: target.y, targetId: target.id, sourceId: e.id,
+    owner: e.owner, damage: weapon.damage, speed: weapon.projectileSpeed, style: weapon.style,
+  });
+  world.events.emit('shot', { projectile, source: e });
+}
+
+function updateProjectiles(world: World, dt: number): void {
+  world.projectiles = world.projectiles.filter((p) => {
+    const target = world.entities.get(p.targetId);
+    if (target) {
+      p.tx = target.x;
+      p.ty = target.y;
+    }
+    p.prevX = p.x;
+    p.prevY = p.y;
+    const dx = p.tx - p.x;
+    const dy = p.ty - p.y;
+    const dist = Math.hypot(dx, dy);
+    const step = p.speed * dt;
+    // Shots burst on a structure's outer wall rather than at its centre.
+    const hitWall = target?.type === 'building' && distanceTo(p.x, p.y, target) <= step;
+    if (dist > step && !hitWall) {
+      p.x += (dx / dist) * step;
+      p.y += (dy / dist) * step;
+      return true;
+    }
+    if (!hitWall) {
+      p.x = p.tx;
+      p.y = p.ty;
+    }
+    world.events.emit('impact', { x: p.x, y: p.y, style: p.style });
+    if (target) applyDamage(world, target, p.damage, p.sourceId);
+    return false;
+  });
+}
+
+export function applyDamage(world: World, target: Entity, damage: number, attackerId: number): void {
+  if (!world.entities.has(target.id)) return;
+  target.hp -= damage;
+  world.events.emit('damaged', { entity: target, attackerId });
+  if (target.hp <= 0) {
+    target.hp = 0;
+    world.remove(target);
+    world.events.emit('destroyed', { entity: target });
+    return;
+  }
+  // Idle combat units answer fire from beyond their own range.
+  if (target.type === 'unit' && target.def.weapon && target.order.type === 'idle' && !target.targetId) {
+    const attacker = world.entities.get(attackerId);
+    if (attacker) target.order = { type: 'attack', targetId: attacker.id };
+  }
+}
