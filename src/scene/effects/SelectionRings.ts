@@ -12,7 +12,7 @@ export class SelectionRings {
   }
 
   /** `flat` rings lie in the fleet plane; others face the camera, which suits planets. */
-  add(position: THREE.Vector3, radius: number, camera: THREE.Camera, flat: boolean, hover: boolean, time: number): void {
+  add(position: THREE.Vector3, radius: number, camera: THREE.Camera, flat: boolean, strength: number, colour: THREE.Color, time: number): void {
     const ring = this.pool[this.used] ?? this.create();
     this.used++;
     ring.visible = true;
@@ -20,7 +20,8 @@ export class SelectionRings {
     ring.scale.setScalar(radius);
     if (flat) ring.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     else ring.quaternion.copy(camera.quaternion);
-    ring.material.uniforms.strength.value = hover ? 0.4 : 1;
+    ring.material.uniforms.strength.value = strength;
+    (ring.material.uniforms.colour.value as THREE.Color).copy(colour);
     ring.material.uniforms.time.value = time;
   }
 
@@ -30,10 +31,10 @@ export class SelectionRings {
 
   private create(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
     const ring = new THREE.Mesh(this.geometry, new THREE.ShaderMaterial({
-      uniforms: { strength: { value: 1 }, time: { value: 0 } },
+      uniforms: { strength: { value: 1 }, colour: { value: new THREE.Color() }, time: { value: 0 } },
       vertexShader: `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vP; uniform float strength, time;
+        varying vec2 vP; uniform float strength, time; uniform vec3 colour;
         void main() {
           float r = length(vP), px = fwidth(r);
           float a = atan(vP.y, vP.x) / 6.28318530718;
@@ -45,7 +46,7 @@ export class SelectionRings {
           float fill = smoothstep(0.80, 1.0, r) * step(r, 1.0) * 0.07;
           float v = (line * 0.75 + outer * 1.2 + ticks * 0.6 + fill) * strength;
           if (v < 0.004) discard;
-          gl_FragColor = vec4(vec3(0.36, 0.80, 1.0) * v, 1.0);
+          gl_FragColor = vec4(colour * v, 1.0);
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     }));

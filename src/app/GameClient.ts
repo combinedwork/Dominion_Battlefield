@@ -2,7 +2,7 @@ import { Emitter } from '../core/Emitter';
 import { FleetSim } from '../fleet/FleetSim';
 import type { FleetEntity } from '../fleet/FleetSim';
 
-export type ViewPreset = 'system' | 'fleet' | 'flagship';
+export type ViewPreset = 'system' | 'battle' | 'fleet' | 'flagship';
 export type Quality = 'auto' | 'high' | 'performance';
 
 export interface ScreenPoint {
@@ -37,8 +37,18 @@ export class GameClient {
   /** Interpolation factor between the simulation's last two steps. */
   alpha = 0;
   private accumulator = 0;
+  private sinceRefresh = 0;
   private version = 0;
   private listeners = new Set<() => void>();
+
+  constructor() {
+    this.sim.events.on('battle', () => this.changed());
+    this.sim.events.on('destroyed', ({ ship }) => {
+      this.selection.delete(ship.id);
+      this.changed();
+    });
+    this.sim.events.on('reset', () => this.selection.clear());
+  }
 
   /** Store contract for React's useSyncExternalStore. */
   subscribe = (fn: () => void): (() => void) => {
@@ -55,6 +65,12 @@ export class GameClient {
       this.sim.step();
     }
     this.alpha = this.accumulator / FleetSim.STEP;
+    // Damage changes constantly; the HUD only needs to follow a few times a second.
+    this.sinceRefresh += seconds;
+    if (this.sinceRefresh > 0.25 && this.sim.battle === 'engaged') {
+      this.sinceRefresh = 0;
+      this.changed();
+    }
   }
 
   select(ids: Iterable<number>, add = false): void {

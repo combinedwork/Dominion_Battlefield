@@ -3,7 +3,7 @@ import { fbm, hash2 } from '../../core/noise';
 
 /** A drifting arc of rock around a planet. */
 export function createAsteroidBelt(count: number, radius: number, material: THREE.Material): THREE.InstancedMesh {
-  const g = new THREE.IcosahedronGeometry(1, 3);
+  const g = new THREE.IcosahedronGeometry(1, 2);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const v = new THREE.Vector3().fromBufferAttribute(p, i);

@@ -6,18 +6,23 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { GameClient } from '../app/GameClient';
 import { clamp } from '../core/math';
+import type { FleetEntity, ShipEntity } from '../fleet/FleetSim';
 import { BODIES, STAR } from '../fleet/system';
+import { CombatView } from './CombatView';
 import { CameraRig } from './CameraRig';
 import { SelectionRings } from './effects/SelectionRings';
 import { renderPosition } from './interpolate';
 import { Picker } from './Picker';
 import { createAsteroidBelt } from './planets/AsteroidBelt';
 import { bakePlanet, Planet } from './planets/Planet';
-import { FleetView } from './ships/FleetView';
+import { FACTION_LIGHT, FleetView } from './ships/FleetView';
 import { bakeNebula } from './sky/nebula';
 import { Starfield } from './sky/Starfield';
 import { Sun } from './sky/Sun';
 
+const UNION_RING = new THREE.Color(0.36, 0.8, 1);
+const HOSTILE_RING = new THREE.Color(1, 0.3, 0.16);
+const MARKER_LIFE = 1.1;
 const SHADOW_EXTENT = 260;
 const SHADOW_SIZE = 2048;
 
@@ -51,6 +56,9 @@ export class SpaceRenderer {
   private planets: Planet[] = [];
   private belt!: THREE.InstancedMesh;
   private fleet!: FleetView;
+  private combat!: CombatView;
+  private markers: { at: THREE.Vector3; colour: THREE.Color; age: number }[] = [];
+  private calmMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private rings = new SelectionRings();
   private sunLight = new THREE.DirectionalLight(0xfff0dc, 4.2);
   private bounce = new THREE.DirectionalLight(0x5f9dff, 0.5);
@@ -105,7 +113,8 @@ export class SpaceRenderer {
       }]),
       ['Commissioning fleet', () => {
         this.fleet = new FleetView(this.client.sim);
-        this.scene.add(this.fleet.group);
+        this.combat = new CombatView(this.client.sim, this.fleet);
+        this.scene.add(this.fleet.group, this.combat.group);
       }],
       ['Lighting reactors', () => {
         const rock = new THREE.MeshStandardMaterial({ color: 0x6b6058, roughness: 1, flatShading: true });
@@ -117,7 +126,12 @@ export class SpaceRenderer {
         this.addLights(sunPosition);
         this.addOrbits();
         this.resize();
+        // Compile against the HDR target the scene really renders to, wreck shader included.
+        this.combat.prewarm();
+        this.renderer.setRenderTarget(this.composer.renderTarget1);
         this.renderer.compile(this.scene, this.rig.camera);
+        this.renderer.setRenderTarget(null);
+        this.combat.clear();
       }],
     ];
     for (let i = 0; i < steps.length; i++) {
@@ -132,13 +146,16 @@ export class SpaceRenderer {
     const { client, rig } = this;
     const simDt = client.paused ? 0 : dt;
     this.time += simDt;
-    this.fleet.update(simDt, client.alpha);
+    this.fleet.update(simDt, client.alpha, rig.camera.position);
+    this.combat.update(simDt, client.alpha, rig.camera.position);
+    rig.shake = this.calmMotion ? 0 : this.combat.shake;
     rig.update(dt, this.size.width / this.size.height);
     for (const p of this.planets) p.update(this.time);
     this.belt.rotation.y = this.time * 0.0016;
     this.sun.update(this.time);
     this.updateLights();
-    this.updateOverlays();
+    this.updateOverlays(dt);
+    this.combat.finish();
     this.composer.render();
     client.events.emit('frame', { project: this.picker.project, cameraDistance: rig.distance });
     this.adaptResolution(dt);
@@ -171,7 +188,7 @@ export class SpaceRenderer {
     this.sunLight.shadow.autoUpdate = this.rig.distance < 1800;
 
     // The fleet dims while Aurelia eclipses the star, and catches blue light from its day side.
-    const flagship = this.client.sim.ships[0].position;
+    const flagship = this.client.sim.flagship.position;
     const p = new THREE.Vector3(flagship.x, flagship.y, flagship.z);
     const along = p.dot(direction);
     const miss = p.clone().addScaledVector(direction, -along).length();
@@ -199,7 +216,16 @@ export class SpaceRenderer {
     this.scene.add(this.orbits);
   }
 
-  private updateOverlays(): void {
+  position(e: FleetEntity): THREE.Vector3 {
+    return renderPosition(e, this.client.alpha, new THREE.Vector3());
+  }
+
+  /** Briefly marks where an order was given. */
+  mark(at: THREE.Vector3, hostile: boolean): void {
+    this.markers.push({ at: at.clone(), colour: hostile ? HOSTILE_RING : UNION_RING, age: 0 });
+  }
+
+  private updateOverlays(dt: number): void {
     const { client, rings, rig } = this;
     const fade = THREE.MathUtils.smoothstep(rig.distance, 3500, 9000) * 0.5;
     this.orbits.visible = fade > 0.01 && !client.hudHidden;
@@ -212,12 +238,28 @@ export class SpaceRenderer {
       for (const id of ids) {
         const e = client.sim.entities.get(id);
         if (!e) continue;
+        const hostile = (e.kind === 'ship' || e.kind === 'wing') && e.owner === 'ascendancy';
         const flat = e.kind === 'ship' || e.kind === 'station';
         const radius = e.kind === 'planet' ? e.radius * 1.12 : e.kind === 'wing' ? 15 : e.radius * 1.18;
-        rings.add(renderPosition(e, client.alpha, p), radius, rig.camera, flat, !client.selection.has(id), this.time);
+        rings.add(renderPosition(e, client.alpha, p), radius, rig.camera, flat, client.selection.has(id) ? 1 : 0.4, hostile ? HOSTILE_RING : UNION_RING, this.time);
+        if (e.kind === 'ship' && client.selection.has(id)) this.drawOrder(e, p);
       }
+      this.markers = this.markers.filter((m) => {
+        m.age += dt / MARKER_LIFE;
+        if (m.age < 1) rings.add(m.at, (0.02 + 0.03 * (1 - m.age)) * rig.distance, rig.camera, true, 1.4 * (1 - m.age), m.colour, this.time);
+        return m.age < 1;
+      });
     }
     rings.end();
+  }
+
+  /** A faint line from a selected ship to where it has been told to go. */
+  private drawOrder(e: ShipEntity, from: THREE.Vector3): void {
+    if (e.owner !== 'union') return;
+    const o = e.order;
+    const target = o.type === 'attack' ? this.client.sim.entities.get(o.targetId)?.position : o.type === 'move' ? o.to : null;
+    if (!target) return;
+    this.combat.line(from, new THREE.Vector3(target.x, target.y, target.z), FACTION_LIGHT[o.type === 'attack' ? 'ascendancy' : 'union'], 0.16);
   }
 
   private maxRatio(): number {

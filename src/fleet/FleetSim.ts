@@ -1,40 +1,18 @@
+import { Emitter } from '../core/Emitter';
 import { hash2 } from '../core/noise';
-import { BODIES, FIGHTERS_PER_WING, SHIPS, STATION } from './system';
-import type { BodyDef, ShipClass, Vec3 } from './system';
+import { updateCombat } from './combat';
+import { isActive } from './entities';
+import type {
+  BattleState, FleetEntity, FleetEvents, PlanetEntity, Projectile, ShipEntity, StationEntity, WingEntity,
+} from './entities';
+import { updateNavigation } from './navigation';
+import { deployHostiles, deployUnion } from './scenario';
+import { BODIES, FIGHTER, FIGHTERS_PER_WING, HOSTILE_WINGS, SHIPS, STATION, UNION_WINGS } from './system';
+import type { Owner, ShipClass, Vec3 } from './system';
+import { updateWings } from './wings';
 
-interface EntityBase {
-  id: number;
-  name: string;
-  /** Selection and framing radius. */
-  radius: number;
-  position: Vec3;
-  previous: Vec3;
-}
-export interface PlanetEntity extends EntityBase { kind: 'planet'; body: BodyDef }
-export interface StationEntity extends EntityBase { kind: 'station' }
-export interface ShipEntity extends EntityBase {
-  kind: 'ship';
-  shipClass: ShipClass;
-  heading: number;
-  previousHeading: number;
-  hull: number;
-  shield: number;
-  slot: Vec3;
-}
-export interface WingEntity extends EntityBase {
-  kind: 'wing';
-  /** Index of the wing's first craft in the shared craft buffers. */
-  first: number;
-  host: number;
-  orbit: { a: number; b: number; h: number; tilt: number; phase: number; rate: number };
-}
-export type FleetEntity = PlanetEntity | StationEntity | ShipEntity | WingEntity;
-
-export const FLEET_NAME = 'First Fleet';
-const ORBIT_RADIUS = 2350;
-const CRUISE_SPEED = 5;
-/** Side-lit by the star, so both hulls and planet show relief. */
-const START_ANGLE = 1.6;
+export type * from './entities';
+export const FLEET_NAMES = ['First Fleet', 'Second Fleet', 'Third Fleet'];
 
 /**
  * Deterministic, renderer-free fleet simulation. It advances in fixed steps and keeps the last two
@@ -43,78 +21,159 @@ const START_ANGLE = 1.6;
  */
 export class FleetSim {
   static readonly STEP = 1 / 20;
+  readonly events = new Emitter<FleetEvents>();
   readonly entities = new Map<number, FleetEntity>();
   readonly planets: PlanetEntity[] = [];
-  readonly ships: ShipEntity[] = [];
-  readonly wings: WingEntity[] = [];
   readonly station: StationEntity;
-  readonly craftCount: number;
+  ships: ShipEntity[] = [];
+  wings: WingEntity[] = [];
+  projectiles: Projectile[] = [];
+  /** The player's command ship. Stays referenced after its loss so views keep a point of interest. */
+  flagship!: ShipEntity;
+  readonly craftCapacity = (UNION_WINGS + HOSTILE_WINGS) * FIGHTERS_PER_WING;
   /** xyz per craft, current and previous step. */
-  readonly craft: Float32Array;
-  readonly craftPrevious: Float32Array;
+  readonly craft = new Float32Array(this.craftCapacity * 3);
+  readonly craftPrevious = new Float32Array(this.craftCapacity * 3);
+  readonly craftAlive = new Uint8Array(this.craftCapacity);
+  battle: BattleState = 'calm';
   time = 0;
+  private committed: Record<Owner, number> = { union: 0, ascendancy: 0 };
   private nextId = 1;
+  private draws = 0;
 
   constructor() {
     for (const body of BODIES) {
-      const p = this.add<PlanetEntity>({ kind: 'planet', name: body.name, radius: body.radius, position: { ...body.position }, body });
-      this.planets.push(p);
+      this.planets.push(this.add<PlanetEntity>({ kind: 'planet', name: body.name, radius: body.radius, position: { ...body.position }, body }));
     }
     this.station = this.add<StationEntity>({
       kind: 'station', name: STATION.name, radius: STATION.radius, position: { x: -560, y: 150, z: 1900 },
     });
-
-    const flagship = this.addShip('battleship', 'UNS Resolute', { x: 0, y: 0, z: 0 });
-    const carrier = this.addShip('carrier', 'UNS Long Meridian', { x: 125, y: -14, z: -95 });
-    const cruiser = this.addShip('cruiser', 'UNS Evening Star', { x: -98, y: 16, z: 38 });
-    const escorts: [string, Vec3][] = [
-      ['UNS Pike', { x: 60, y: 22, z: 118 }], ['UNS Halberd', { x: -36, y: -16, z: 142 }],
-      ['UNS Glaive', { x: 208, y: 8, z: -20 }], ['UNS Partisan', { x: -168, y: -6, z: -48 }],
-      ['UNS Voulge', { x: 66, y: 26, z: -190 }], ['UNS Ranseur', { x: -62, y: -20, z: -142 }],
-    ];
-    const frigates = escorts.map(([name, slot]) => this.addShip('frigate', name, slot));
-
-    const hosts = [carrier, flagship, cruiser, carrier, flagship, this.station, carrier, frigates[0], flagship, cruiser];
-    for (let i = 0; i < 30; i++) {
-      const host = hosts[i % hosts.length];
-      const r = (k: number): number => hash2(i, k, 5);
-      const reach = host.radius * (1.0 + r(1) * 1.3) + 25;
-      this.wings.push(this.add<WingEntity>({
-        kind: 'wing', name: `Strike Wing ${String(i + 1).padStart(2, '0')}`, radius: 10, position: { x: 0, y: 0, z: 0 },
-        first: i * FIGHTERS_PER_WING, host: host.id,
-        orbit: {
-          a: reach, b: reach * (1.1 + r(2) * 0.6), h: 12 + r(3) * 38, tilt: (r(4) - 0.5) * 0.9,
-          phase: r(5) * Math.PI * 2, rate: ((r(6) < 0.5 ? -1 : 1) * (26 + r(7) * 16)) / (reach * 1.25),
-        },
-      }));
-    }
-    this.craftCount = this.wings.length * FIGHTERS_PER_WING;
-    this.craft = new Float32Array(this.craftCount * 3);
-    this.craftPrevious = new Float32Array(this.craftCount * 3);
-    this.place();
-    this.rememberPrevious();
+    this.muster();
   }
 
   step(): void {
     this.rememberPrevious();
     this.time += FleetSim.STEP;
-    this.place();
+    updateNavigation(this, FleetSim.STEP);
+    updateWings(this, FleetSim.STEP);
+    updateCombat(this, FleetSim.STEP);
+    if (this.battle === 'engaged') this.checkOutcome();
   }
 
-  private addShip(shipClass: ShipClass, name: string, slot: Vec3): ShipEntity {
+  /** Brings the hostile fleet out of warp and takes the union fleet off its patrol. */
+  startBattle(): void {
+    if (this.battle !== 'calm') return;
+    for (const s of this.ships) if (s.order.type === 'cruise') s.order = { type: 'hold' };
+    deployHostiles(this);
+    this.setBattle('engaged');
+  }
+
+  /** Restores the fleet to full strength on its patrol orbit. */
+  reset(): void {
+    for (const e of [...this.ships, ...this.wings]) this.entities.delete(e.id);
+    this.ships = [];
+    this.wings = [];
+    this.projectiles = [];
+    this.craftAlive.fill(0);
+    this.committed = { union: 0, ascendancy: 0 };
+    this.muster();
+    this.events.emit('reset', {});
+    this.setBattle('calm');
+  }
+
+  fighters(owner: Owner): number {
+    return this.wings.reduce((n, w) => n + (w.owner === owner ? w.alive : 0), 0);
+  }
+
+  /** Remaining hull and shields of one side as a share of what it brought to the battle. */
+  strength(owner: Owner): number {
+    const now = this.ships.reduce((n, s) => n + (s.owner === owner ? s.hull + s.shield : 0), 0);
+    return this.committed[owner] ? now / this.committed[owner] : 1;
+  }
+
+  /** Active ships belonging to one side. */
+  fleet(owner: Owner): ShipEntity[] {
+    return this.ships.filter((s) => s.owner === owner && isActive(s));
+  }
+
+  nearestShip(from: Vec3, owner: Owner, range = Infinity, minRadius = 0): ShipEntity | null {
+    let best: ShipEntity | null = null;
+    let bestD = range;
+    for (const s of this.ships) {
+      if (s.owner !== owner || s.radius < minRadius || !isActive(s)) continue;
+      const d = Math.hypot(s.position.x - from.x, s.position.y - from.y, s.position.z - from.z);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  /** Deterministic random number; the sequence is part of the simulation state. */
+  random(): number {
+    return hash2(this.draws++, 0, 1409);
+  }
+
+  newId(): number {
+    return this.nextId++;
+  }
+
+  addShip(shipClass: ShipClass, owner: Owner, name: string, slot: Vec3, group: number): ShipEntity {
     const def = SHIPS[shipClass];
     const ship = this.add<ShipEntity>({
-      kind: 'ship', name, shipClass, radius: def.length / 2, slot, position: { x: 0, y: 0, z: 0 },
-      heading: 0, previousHeading: 0, hull: def.hull, shield: def.shield,
+      kind: 'ship', name, shipClass, owner, group, radius: def.length / 2, slot, position: { x: 0, y: 0, z: 0 },
+      heading: 0, previousHeading: 0, speed: 0, hull: def.hull, shield: def.shield, order: { type: 'cruise' }, targetId: 0,
+      // Staggered so a fleet does not fire in unison.
+      weapons: def.weapons.map((w) => ({ cooldown: this.random() * w.cooldown, mount: 0 })),
+      lastHit: -Infinity, dyingUntil: 0,
     });
     this.ships.push(ship);
+    this.committed[owner] += def.hull + def.shield;
     return ship;
   }
 
+  addWing(owner: Owner, name: string, first: number, host: ShipEntity | StationEntity): WingEntity {
+    const r = (k: number): number => hash2(first, k, 5);
+    const reach = host.radius * (1 + r(1) * 1.3) + 25;
+    const phase = r(5) * Math.PI * 2;
+    const wing = this.add<WingEntity>({
+      kind: 'wing', name, owner, radius: 10, position: { ...host.position }, first, host: host.id,
+      alive: FIGHTERS_PER_WING, hull: FIGHTERS_PER_WING * FIGHTER.hull, post: null, targetId: 0, ordered: false,
+      cooldown: r(8), centre: { ...host.position }, scale: 1, theta: phase,
+      orbit: {
+        a: reach, b: reach * (1.1 + r(2) * 0.6), h: 12 + r(3) * 38, tilt: (r(4) - 0.5) * 0.9,
+        phase, rate: ((r(6) < 0.5 ? -1 : 1) * (26 + r(7) * 16)) / (reach * 1.25),
+      },
+    });
+    this.craftAlive.fill(1, first, first + FIGHTERS_PER_WING);
+    this.wings.push(wing);
+    return wing;
+  }
+
+  removeShip(ship: ShipEntity): void {
+    this.entities.delete(ship.id);
+    this.ships = this.ships.filter((s) => s !== ship);
+  }
+
+  removeWing(wing: WingEntity): void {
+    this.entities.delete(wing.id);
+    this.wings = this.wings.filter((w) => w !== wing);
+  }
+
   private add<T extends FleetEntity>(e: Omit<T, 'id' | 'previous'>): T {
-    const entity = { ...e, id: this.nextId++, previous: { ...e.position } } as unknown as T;
+    const entity = { ...e, id: this.newId(), previous: { ...e.position } } as unknown as T;
     this.entities.set(entity.id, entity);
     return entity;
+  }
+
+  private muster(): void {
+    deployUnion(this);
+    // Settle positions so the first rendered frame already has a valid previous state.
+    updateNavigation(this, 0);
+    for (const w of this.wings) Object.assign(w.centre, this.entities.get(w.host)!.position);
+    updateWings(this, 0);
+    this.rememberPrevious();
   }
 
   private rememberPrevious(): void {
@@ -123,50 +182,19 @@ export class FleetSim {
       s.previousHeading = s.heading;
     }
     for (const w of this.wings) Object.assign(w.previous, w.position);
+    for (const p of this.projectiles) Object.assign(p.previous, p.position);
     this.craftPrevious.set(this.craft);
   }
 
-  /** The fleet cruises on a wide orbit around Aurelia, holding formation. */
-  private place(): void {
-    const angle = START_ANGLE + (this.time * CRUISE_SPEED) / ORBIT_RADIUS;
-    const cx = Math.cos(angle) * ORBIT_RADIUS;
-    const cz = Math.sin(angle) * ORBIT_RADIUS;
-    // Direction of travel; heading 0 faces +z and turns towards +x.
-    const fx = -Math.sin(angle);
-    const fz = Math.cos(angle);
-    for (const s of this.ships) {
-      const sway = Math.sin(this.time * 0.18 + s.id * 1.7) * 0.012 * s.radius;
-      s.position.x = cx + fx * s.slot.z + fz * s.slot.x;
-      s.position.y = 90 + s.slot.y + sway;
-      s.position.z = cz + fz * s.slot.z - fx * s.slot.x;
-      s.heading = Math.atan2(fx, fz);
-    }
-    for (const w of this.wings) this.placeWing(w);
+  private checkOutcome(): void {
+    // Ships still burning count until they break up, so the result never precedes the explosion.
+    const present = (owner: Owner): boolean => this.ships.some((s) => s.owner === owner);
+    if (!present('ascendancy')) this.setBattle('victory');
+    else if (!present('union')) this.setBattle('defeat');
   }
 
-  private placeWing(w: WingEntity): void {
-    const host = this.entities.get(w.host)!.position;
-    const o = w.orbit;
-    const ct = Math.cos(o.tilt);
-    const st = Math.sin(o.tilt);
-    const cx = { x: 0, y: 0, z: 0 };
-    for (let i = 0; i < FIGHTERS_PER_WING; i++) {
-      // Each craft flies the leader's path slightly behind and to one side, forming a loose V.
-      const row = Math.ceil(i / 2);
-      const side = i % 2 ? 1 : -1;
-      const theta = o.phase + (this.time - row * 0.17) * o.rate;
-      const spread = 1 + (row * side * 4.2) / o.a;
-      const x = Math.cos(theta) * o.a * spread;
-      const z = Math.sin(theta) * o.b * spread;
-      const y = Math.sin(theta * 2 + o.phase) * o.h + Math.sin(this.time * 0.9 + i * 2.1 + o.phase) * 0.7 + 6;
-      const k = (w.first + i) * 3;
-      this.craft[k] = host.x + x * ct - y * st;
-      this.craft[k + 1] = host.y + x * st + y * ct;
-      this.craft[k + 2] = host.z + z;
-      cx.x += this.craft[k] / FIGHTERS_PER_WING;
-      cx.y += this.craft[k + 1] / FIGHTERS_PER_WING;
-      cx.z += this.craft[k + 2] / FIGHTERS_PER_WING;
-    }
-    Object.assign(w.position, cx);
+  private setBattle(state: BattleState): void {
+    this.battle = state;
+    this.events.emit('battle', { state });
   }
 }

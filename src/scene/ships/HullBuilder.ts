@@ -144,6 +144,22 @@ export class HullBuilder {
     this.add(g, new THREE.Matrix4().makeTranslation(x, y, z), colour);
   }
 
+  /**
+   * Thin swept panel between an inner and an outer chord, mirrored by `side`. Each chord is given as
+   * x, centre z and length; y0/y1 are the heights at either end and `t` the inner thickness.
+   */
+  plate(
+    side: number, x0: number, z0: number, c0: number, x1: number, z1: number, c1: number, y0: number, y1: number, t: number, colour: number,
+  ): void {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const outer = p.getX(i) > 0;
+      p.setXYZ(i, outer ? x1 : x0, (outer ? y1 : y0) + p.getY(i) * t * (outer ? 0.5 : 1), (outer ? z1 : z0) + p.getZ(i) * (outer ? c1 : c0));
+    }
+    this.add(g, new THREE.Matrix4().makeScale(side, 1, 1), colour);
+  }
+
   strip(x: number, y: number, z: number, w: number, h: number, l: number, colour: number, intensity = 2.5): void {
     this.addGlow(new THREE.BoxGeometry(w, h, l), new THREE.Matrix4().makeTranslation(x, y, z), colour, intensity);
   }

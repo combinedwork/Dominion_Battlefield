@@ -1,4 +1,5 @@
 import type { GameClient } from '../app/GameClient';
+import { commands } from '../fleet/commands';
 import type { SpaceRenderer } from '../scene/SpaceRenderer';
 
 const DRAG_THRESHOLD = 5;
@@ -10,7 +11,7 @@ const PAN_KEYS: Record<string, [number, number]> = {
 /** Translates mouse, trackpad and keyboard into camera moves and selection changes. */
 export class InputController {
   private held = new Set<string>();
-  private drag: { mode: 'select' | 'rotate' | 'pan'; x0: number; y0: number; x: number; y: number; moved: boolean } | null = null;
+  private drag: { mode: 'select' | 'rotate' | 'pan'; x0: number; y0: number; x: number; y: number; moved: boolean; orders: boolean } | null = null;
   private cursor: { x: number; y: number } | null = null;
 
   constructor(private client: GameClient, private view: SpaceRenderer) {
@@ -64,7 +65,7 @@ export class InputController {
     const rotate = e.button === 2 || (e.button === 0 && (e.altKey || e.ctrlKey));
     const mode = e.button === 1 || (e.button === 2 && e.shiftKey) ? 'pan' : rotate ? 'rotate' : 'select';
     if (e.button === 1) e.preventDefault();
-    this.drag = { mode, x0: e.offsetX, y0: e.offsetY, x: e.offsetX, y: e.offsetY, moved: false };
+    this.drag = { mode, x0: e.offsetX, y0: e.offsetY, x: e.offsetX, y: e.offsetY, moved: false, orders: e.button === 2 || (e.button === 0 && e.ctrlKey) };
     this.view.canvas.setPointerCapture(e.pointerId);
   };
 
@@ -77,7 +78,8 @@ export class InputController {
     d.x = e.offsetX;
     d.y = e.offsetY;
     if (Math.hypot(d.x - d.x0, d.y - d.y0) > DRAG_THRESHOLD) d.moved = true;
-    if (d.mode === 'rotate') this.view.rig.rotate(dx, dy);
+    // Wait for a deliberate drag, so a right-click can also give an order.
+    if (d.mode === 'rotate' && d.moved) this.view.rig.rotate(dx, dy);
     else if (d.mode === 'pan') this.view.rig.pan(dx, dy, this.view.canvas.clientHeight);
     else if (d.moved) this.client.set('dragBox', { x0: d.x0, y0: d.y0, x1: d.x, y1: d.y });
   };
@@ -85,6 +87,7 @@ export class InputController {
   private up = (e: PointerEvent): void => {
     const d = this.drag;
     this.endDrag();
+    if (d?.orders && !d.moved) this.order(e.offsetX, e.offsetY);
     if (d?.mode !== 'select') return;
     if (d.moved) {
       this.client.select(this.view.picker.pickBox(d.x0, d.y0, e.offsetX, e.offsetY), e.shiftKey);
@@ -93,6 +96,22 @@ export class InputController {
     const id = this.view.picker.pick(e.offsetX, e.offsetY);
     if (id || !e.shiftKey) this.client.select(id ? [id] : [], e.shiftKey);
   };
+
+  /** Right-click: attack a hostile, otherwise move there. */
+  private order(x: number, y: number): void {
+    const { client, view } = this;
+    const { sim } = client;
+    const target = sim.entities.get(view.picker.pick(x, y));
+    if ((target?.kind === 'ship' || target?.kind === 'wing') && target.owner === 'ascendancy') {
+      if (commands.attack(sim, client.selection, target.id)) view.mark(view.position(target), true);
+      return;
+    }
+    const own = client.selected().filter((e) => (e.kind === 'ship' || e.kind === 'wing') && e.owner === 'union');
+    if (!own.length) return;
+    const height = own.reduce((n, e) => n + e.position.y, 0) / own.length;
+    const at = view.picker.groundPoint(x, y, height);
+    if (commands.move(sim, client.selection, at)) view.mark(at, false);
+  }
 
   private endDrag(): void {
     this.drag = null;
@@ -120,6 +139,10 @@ export class InputController {
       case 'Digit1': return client.events.emit('view', { preset: 'system' });
       case 'Digit2': return client.events.emit('view', { preset: 'fleet' });
       case 'Digit3': return client.events.emit('view', { preset: 'flagship' });
+      case 'Digit4': return client.events.emit('view', { preset: 'battle' });
+      case 'KeyB': return client.sim.battle === 'calm' ? client.sim.startBattle() : undefined;
+      case 'KeyG': return client.select(client.sim.fleet('union').map((s) => s.id));
+      case 'KeyX': return commands.hold(client.sim, client.selection);
       case 'KeyF': {
         const [id] = client.selection;
         if (id) client.events.emit('focus', { id });

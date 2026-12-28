@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FleetSim } from '../src/fleet/FleetSim';
+import { damageShip } from '../src/fleet/combat';
+import { commands } from '../src/fleet/commands';
 import { BODIES } from '../src/fleet/system';
+import { distance } from '../src/fleet/vector';
 
 const advance = (sim: FleetSim, seconds: number): void => {
   for (let i = 0; i < seconds / FleetSim.STEP; i++) sim.step();
@@ -11,7 +14,7 @@ describe('fleet simulation', () => {
     const sim = new FleetSim();
     const classes = new Set(sim.ships.map((s) => s.shipClass));
     expect(classes).toEqual(new Set(['battleship', 'carrier', 'cruiser', 'frigate']));
-    expect(sim.craftCount).toBeGreaterThanOrEqual(200);
+    expect(sim.fighters('union')).toBeGreaterThanOrEqual(200);
   });
 
   it('is deterministic', () => {
@@ -35,20 +38,142 @@ describe('fleet simulation', () => {
 
   it('never flies anything through a planet, over a full fleet orbit', () => {
     const sim = new FleetSim();
-    for (let t = 0; t < 3000; t++) {
+    for (let t = 0; t < 60000; t++) {
       sim.step();
-      if (t % 5) continue;
-      sim.time += 5;
+      if (t % 200) continue;
       for (const b of BODIES) {
-        for (let i = 0; i < sim.craftCount; i++) {
+        for (let i = 0; i < sim.fighters('union'); i++) {
           const d = Math.hypot(sim.craft[i * 3] - b.position.x, sim.craft[i * 3 + 1] - b.position.y, sim.craft[i * 3 + 2] - b.position.z);
           if (d <= b.radius * 1.03) throw new Error(`craft ${i} inside ${b.name}`);
         }
-        for (const s of sim.ships) {
-          const d = Math.hypot(s.position.x - b.position.x, s.position.y - b.position.y, s.position.z - b.position.z);
-          expect(d).toBeGreaterThan(b.radius * 1.1 + s.radius);
-        }
+        for (const s of sim.ships) expect(distance(s.position, b.position)).toBeGreaterThan(b.radius * 1.1 + s.radius);
       }
     }
+  }, 30_000);
+});
+
+describe('orders', () => {
+  it('moves the fleet to a point and stops there', () => {
+    const sim = new FleetSim();
+    const start = sim.flagship.position;
+    const to = { x: start.x + 300, y: 90, z: start.z + 700 };
+    expect(commands.move(sim, [sim.flagship.id], to)).toBe(1);
+    advance(sim, 90);
+    expect(sim.flagship.order.type).toBe('hold');
+    expect(distance(sim.flagship.position, to)).toBeLessThan(50);
+    expect(sim.flagship.speed).toBeLessThan(0.1);
+  });
+
+  it('routes around the planet instead of through it', () => {
+    const sim = new FleetSim();
+    const scout = sim.ships.find((s) => s.shipClass === 'frigate')!;
+    const to = { x: -scout.position.x, y: 90, z: -scout.position.z };
+    commands.move(sim, [scout.id], to);
+    let closest = Infinity;
+    for (let i = 0; i < 20 * 260; i++) {
+      sim.step();
+      closest = Math.min(closest, distance(scout.position, BODIES[0].position));
+    }
+    expect(closest).toBeGreaterThan(BODIES[0].radius * 1.15);
+    expect(distance(scout.position, to)).toBeLessThan(60);
+  });
+
+  it('ignores orders to hostile ships and attacks on friends', () => {
+    const sim = new FleetSim();
+    sim.startBattle();
+    advance(sim, 8);
+    const enemy = sim.fleet('ascendancy')[0];
+    expect(commands.move(sim, [enemy.id], { x: 0, y: 0, z: 0 })).toBe(0);
+    expect(commands.attack(sim, [sim.flagship.id], sim.ships[1].id)).toBe(0);
+  });
+});
+
+describe('battle', () => {
+  const fight = (sim: FleetSim, tactic: () => void): number => {
+    sim.startBattle();
+    let t = 0;
+    while (sim.battle === 'engaged' && t < 900) {
+      if (Math.round(t * 20) % 40 === 0) tactic();
+      sim.step();
+      t += FleetSim.STEP;
+    }
+    return t;
+  };
+
+  it('spends shields before hull, and wrecks leave the fleet', () => {
+    const sim = new FleetSim();
+    const ship = sim.ships[3];
+    const lost: string[] = [];
+    sim.events.on('destroyed', (e) => lost.push(e.ship.name));
+    damageShip(sim, ship, 500, { x: 0, y: 0, z: 0 });
+    expect([ship.shield, ship.hull]).toEqual([100, 900]);
+    damageShip(sim, ship, 5000, { x: 0, y: 0, z: 0 });
+    advance(sim, 3);
+    expect(lost).toEqual([ship.name]);
+    expect(sim.entities.has(ship.id)).toBe(false);
+  });
+
+  it('is won by concentrating fire, in a watchable length of time', () => {
+    const sim = new FleetSim();
+    const t = fight(sim, () => {
+      // Each fleet gangs up on the weakest hostile within its reach.
+      for (const group of [0, 1, 2]) {
+        const mine = sim.fleet('union').filter((s) => s.group === group);
+        if (!mine.length) continue;
+        const near = sim.nearestShip(mine[0].position, 'ascendancy');
+        if (!near) return;
+        const reach = distance(near.position, mine[0].position) + 350;
+        const target = sim.fleet('ascendancy').filter((s) => distance(s.position, mine[0].position) < reach)
+          .sort((a, b) => a.hull + a.shield - b.hull - b.shield)[0];
+        commands.attack(sim, mine.map((s) => s.id), target.id);
+      }
+    });
+    expect(sim.battle).toBe('victory');
+    expect(t).toBeGreaterThan(60);
+    expect(t).toBeLessThan(420);
+    expect(sim.fleet('union').length).toBeLessThan(23);
+  });
+
+  it('is costly if left without orders', () => {
+    const sim = new FleetSim();
+    fight(sim, () => {});
+    expect(sim.battle).not.toBe('engaged');
+  });
+
+  it('spans a front thousands of units wide', () => {
+    const sim = new FleetSim();
+    sim.startBattle();
+    advance(sim, 8);
+    const all = [...sim.fleet('union'), ...sim.fleet('ascendancy')];
+    expect(all.length).toBeGreaterThan(40);
+    const widest = Math.max(...all.flatMap((a) => all.map((b) => distance(a.position, b.position))));
+    expect(widest).toBeGreaterThan(4000);
+  });
+
+  it('stays deterministic and keeps all state finite', () => {
+    const run = (): FleetSim => {
+      const sim = new FleetSim();
+      sim.startBattle();
+      advance(sim, 90);
+      return sim;
+    };
+    const a = run();
+    const b = run();
+    expect(a.craft).toEqual(b.craft);
+    expect(a.ships.map((s) => [s.id, s.hull, s.position])).toEqual(b.ships.map((s) => [s.id, s.hull, s.position]));
+    expect(a.craft.every(Number.isFinite)).toBe(true);
+    expect(a.ships.every((s) => Number.isFinite(s.position.x + s.position.y + s.heading))).toBe(true);
+  });
+
+  it('resets to a full fleet', () => {
+    const sim = new FleetSim();
+    sim.startBattle();
+    advance(sim, 60);
+    sim.reset();
+    expect(sim.battle).toBe('calm');
+    expect(sim.ships).toHaveLength(23);
+    expect(sim.fighters('union')).toBe(480);
+    expect(sim.fighters('ascendancy')).toBe(0);
+    expect(sim.ships.every((s) => s.order.type === 'cruise')).toBe(true);
   });
 });

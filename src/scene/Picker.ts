@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { GameClient, ScreenPoint } from '../app/GameClient';
 import { FIGHTERS_PER_WING, SHIPS } from '../fleet/system';
-import type { FleetEntity } from '../fleet/FleetSim';
+import { isActive } from '../fleet/entities';
+import type { FleetEntity, ShipEntity, WingEntity } from '../fleet/FleetSim';
 import { renderPosition } from './interpolate';
 
 /** Converts between screen and world, and finds what is under the cursor. */
@@ -25,6 +26,17 @@ export class Picker {
     return { ...this.toScreen(this.p, e.radius), visible: visible && this.inFront(this.p) };
   };
 
+  /** Where a click lands on the horizontal plane at height y, kept within a sensible distance. */
+  groundPoint(x: number, y: number, height: number): THREE.Vector3 {
+    const ray = this.ray(x, y);
+    const reach = Math.max(6000, this.camera.position.length());
+    const hit = ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3());
+    if (hit && hit.distanceTo(ray.origin) < reach) return hit;
+    // Aiming at or above the horizon: go that way, as far as allowed.
+    const p = ray.direction.clone().setY(0).normalize().multiplyScalar(reach * 0.6).add(ray.origin);
+    return p.setY(height);
+  }
+
   /** Nearest entity under a point. Ships use their oriented bounds, with a minimum target size when far away. */
   pick(x: number, y: number): number {
     const ray = this.ray(x, y).clone();
@@ -37,6 +49,7 @@ export class Picker {
       }
     };
     for (const e of this.client.sim.entities.values()) {
+      if (e.kind === 'ship' && !isActive(e)) continue;
       renderPosition(e, this.client.alpha, this.p);
       const depth = this.p.distanceTo(ray.origin);
       if (e.kind === 'planet') {
@@ -52,8 +65,9 @@ export class Picker {
       } else if (e.kind === 'station') {
         if (ray.intersectsSphere(new THREE.Sphere(this.p, e.radius * 0.8)) || this.near(this.p, x, y, 13)) consider(e.id, depth);
       } else {
-        const { craft } = this.client.sim;
+        const { craft, craftAlive } = this.client.sim;
         for (let i = 0; i < FIGHTERS_PER_WING; i++) {
+          if (!craftAlive[e.first + i]) continue;
           this.q.fromArray(craft, (e.first + i) * 3);
           // Small and fast, so allow some slack around each craft.
           if (this.near(this.q, x, y, 9)) consider(e.id, this.q.distanceTo(ray.origin));
@@ -63,9 +77,10 @@ export class Picker {
     return best;
   }
 
-  /** Ships inside a screen rectangle; fighter wings only if no ships are. */
+  /** The player's ships inside a screen rectangle; fighter wings only if no ships are. */
   pickBox(x0: number, y0: number, x1: number, y1: number): number[] {
-    const inside = (e: FleetEntity): boolean => {
+    const inside = (e: ShipEntity | WingEntity): boolean => {
+      if (e.owner !== 'union') return false;
       const s = this.project(e);
       return s.visible && s.x >= Math.min(x0, x1) && s.x <= Math.max(x0, x1) && s.y >= Math.min(y0, y1) && s.y <= Math.max(y0, y1);
     };

@@ -9,13 +9,14 @@ export class Trails {
   private position: THREE.BufferAttribute;
   private next: THREE.BufferAttribute;
 
-  constructor(private count: number, private segments: number, private interval: number, initial: Float32Array) {
+  constructor(private count: number, private segments: number, private interval: number, initial: Float32Array, colour: (index: number) => THREE.Color) {
     const points = segments + 1;
     this.history = new Float32Array(count * segments * 3);
     for (let i = 0; i < count; i++) for (let s = 0; s < segments; s++) this.history.set(initial.subarray(i * 3, i * 3 + 3), (i * segments + s) * 3);
     const verts = count * points * 2;
     const side = new Float32Array(verts);
     const age = new Float32Array(verts);
+    const tint = new Float32Array(verts * 3);
     const index: number[] = [];
     for (let i = 0; i < count; i++) {
       for (let p = 0; p < points; p++) {
@@ -23,6 +24,8 @@ export class Trails {
         side[v] = 1;
         side[v + 1] = -1;
         age[v] = age[v + 1] = p / segments;
+        colour(i).toArray(tint, v * 3);
+        colour(i).toArray(tint, v * 3 + 3);
         if (p < segments) index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
     }
@@ -33,12 +36,13 @@ export class Trails {
     g.setAttribute('next', this.next);
     g.setAttribute('side', new THREE.BufferAttribute(side, 1));
     g.setAttribute('age', new THREE.BufferAttribute(age, 1));
+    g.setAttribute('tint', new THREE.BufferAttribute(tint, 3));
     g.setIndex(index);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       vertexShader: /* glsl */ `
-        attribute vec3 next; attribute float side, age; varying float vAge, vSide, vFade;
+        attribute vec3 next, tint; attribute float side, age; varying vec3 vTint; varying float vAge, vSide, vFade;
         void main() {
-          vAge = age; vSide = side;
+          vAge = age; vSide = side; vTint = tint;
           vec3 dir = next - position;
           vec3 view = cameraPosition - position;
           float distance = length(view);
@@ -49,18 +53,23 @@ export class Trails {
           gl_Position = projectionMatrix * viewMatrix * vec4(position + across * side * width, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float vAge, vSide, vFade;
+        varying float vAge, vSide, vFade; varying vec3 vTint;
         void main() {
           // MSAA can extrapolate varyings past their range on edge-on triangles; unclamped, bloom turns that into flashes.
           float age = clamp(vAge, 0.0, 1.0);
           float core = max(1.0 - vSide * vSide, 0.0);
-          vec3 c = mix(vec3(0.75, 0.93, 1.0), vec3(0.10, 0.36, 1.0), smoothstep(0.0, 0.35, age));
+          vec3 c = mix(vTint * 0.45 + 0.52, vTint * 0.75, smoothstep(0.0, 0.35, age));
           gl_FragColor = vec4(c * core * pow(1.0 - age, 2.0) * 0.95 * vFade, 1.0);
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 4;
+  }
+
+  /** Pulls a craft's whole trail to one point, hiding it. */
+  collapse(i: number, p: THREE.Vector3): void {
+    for (let s = 0; s < this.segments; s++) p.toArray(this.history, (i * this.segments + s) * 3);
   }
 
   /** `heads` holds the current xyz of each craft's exhaust. */

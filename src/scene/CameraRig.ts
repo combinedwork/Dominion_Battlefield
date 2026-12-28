@@ -25,6 +25,8 @@ export class CameraRig {
   private pitch = 0;
   private logDistance = 0;
   private goal = { yaw: 0, pitch: 0, logDistance: 0 };
+  /** 0..1 camera shake from nearby explosions. */
+  shake = 0;
   /** Easing rate; lowered for cinematic moves and restored by the next input. */
   private rate = 9;
 
@@ -106,6 +108,11 @@ export class CameraRig {
       if (d < o.radius) eye.sub(o.centre).multiplyScalar(o.radius / Math.max(d, 1)).add(o.centre);
     }
     this.camera.lookAt(this.target);
+    if (this.shake > 0.01) {
+      const t = performance.now() / 1000;
+      const k = this.shake * this.shake * 0.012;
+      this.camera.rotateX(Math.sin(t * 47) * k).rotateY(Math.sin(t * 39 + 1.3) * k);
+    }
     this.camera.aspect = aspect;
     // Near plane scales with zoom to keep depth precision over a 1:5000 zoom range.
     this.camera.near = clamp(this.distance * 0.02, 0.4, 60);

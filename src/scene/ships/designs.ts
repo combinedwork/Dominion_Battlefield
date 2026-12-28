@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { ShipClass } from '../../fleet/system';
+import type { Owner, ShipClass } from '../../fleet/system';
 import { HullBuilder } from './HullBuilder';
+import { dreadnought, hostileFighter, raider, reaver } from './hostileDesigns';
 import type { ShipModel } from './HullBuilder';
 
 /** Union livery: pale ceramic armour over graphite structure with signal-orange markings. */
@@ -183,23 +184,11 @@ function cruiser(): ShipModel {
     b.greeble(prong, 130, 0.8, [PLATE, FRAME], (p) => p.z < 42);
     b.strip(s * 5, 0, 22, 0.25, 0.5, 22, PLASMA, 4);
 
-    // Wing: a thin plate swept back from the shoulder, built from three chordwise strips.
-    const wing = (x0: number, z0: number, c0: number, x1: number, z1: number, c1: number, y0: number, y1: number, t: number, col: number): void => {
-      const g = new THREE.BoxGeometry(1, 1, 1);
-      const p = g.getAttribute('position');
-      for (let i = 0; i < p.count; i++) {
-        const outer = p.getX(i) > 0;
-        const x = outer ? x1 : x0;
-        const y = (outer ? y1 : y0) + p.getY(i) * t * (outer ? 0.5 : 1);
-        const z = (outer ? z1 : z0) + p.getZ(i) * (outer ? c1 : c0);
-        p.setXYZ(i, x, y, z);
-      }
-      b.add(g, new THREE.Matrix4().makeScale(s, 1, 1), col);
-    };
-    wing(8, -16, 24, 22, -27, 17, 1, -1.5, 2.2, PLATE);
-    wing(22, -27, 17, 25, -29.4, 15.5, -1.5, -2.1, 1.15, ORANGE);
-    wing(25, -29.4, 15.5, 33, -36, 9, -2.1, -4, 1.05, ARMOUR);
-    wing(4, -32, 14, 9, -40, 8, 5, 13, 1.3, PLATE);
+    // Wing: a thin plate swept back from the shoulder, built from chordwise strips.
+    b.plate(s, 8, -16, 24, 22, -27, 17, 1, -1.5, 2.2, PLATE);
+    b.plate(s, 22, -27, 17, 25, -29.4, 15.5, -1.5, -2.1, 1.15, ORANGE);
+    b.plate(s, 25, -29.4, 15.5, 33, -36, 9, -2.1, -4, 1.05, ARMOUR);
+    b.plate(s, 4, -32, 14, 9, -40, 8, 5, 13, 1.3, PLATE);
     for (let i = 0; i < 5; i++) {
       // Radiator slots glow along the wing.
       const x = 11 + i * 2.4;
@@ -249,11 +238,12 @@ function frigate(): ShipModel {
 }
 
 export function shipModel(kind: ShipClass): ShipModel {
-  return { battleship, carrier, cruiser, frigate }[kind]();
+  return { battleship, carrier, cruiser, frigate, dreadnought, reaver, raider }[kind]();
 }
 
 /** Strike fighter, about three units long. Its engine glow is merged in so wings draw as one instance batch. */
-export function fighterModel(): ShipModel {
+export function fighterModel(owner: Owner): ShipModel {
+  if (owner === 'ascendancy') return hostileFighter();
   const b = new HullBuilder(71);
   b.loft([{ z: -1.2, w: 0.42, top: 0.36, bottom: -0.3 }, { z: 0.2, w: 0.4, top: 0.42, bottom: -0.3 }, { z: 2, w: 0.08, top: 0.07, bottom: -0.1 }], ARMOUR);
   for (const s of [-1, 1]) {
