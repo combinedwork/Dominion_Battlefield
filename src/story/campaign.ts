@@ -20,6 +20,11 @@ const BASE: Site[] = [site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home
 const FULL_BASE: Site[] = [...BASE, site(PLAYER, 'factory', 'home', -7, 1), site(PLAYER, 'turret', 'home', 9, -9)];
 /** The same on the sea floor. */
 const SEA_BASE: Site[] = [site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home', 6, -2), site(PLAYER, 'dock', 'home', -7, 1), site(PLAYER, 'battery', 'home', 9, -9)];
+/** The same on platforms at sea. */
+const HARBOUR: Site[] = [
+  site(PLAYER, 'hq', 'home'), site(PLAYER, 'refinery', 'home', 7, -3), site(PLAYER, 'shipyard', 'home', -7, 3),
+  site(PLAYER, 'turret', 'home', 9, -10), site(PLAYER, 'battery', 'home', 3, -12),
+];
 const AIR_BASE: Site[] = [site(PLAYER, 'airfield', 'home', 2, 10), site(PLAYER, 'flak', 'home', 6, -8)];
 const WORKERS: Troops = [['harvester', 2]];
 
@@ -31,6 +36,10 @@ const camp = (at: Place, towers = 2): Site[] => [
 const seaCamp = (at: Place, towers = 2): Site[] => [
   site(ENEMY, 'grotto', at),
   ...([[-5, 4], [4, 5], [-6, -3]] as const).slice(0, towers).map(([x, y]) => site(ENEMY, 'urchin', at, x, y)),
+];
+const shipCamp = (at: Place, towers = 2): Site[] => [
+  site(ENEMY, 'slipway', at),
+  ...([['sentinel', -7, 5], ['urchin', 6, 6], ['sentinel', -8, -4]] as const).slice(0, towers).map(([kind, x, y]) => site(ENEMY, kind, at, x, y)),
 ];
 const FORTRESS: Site[] = [
   site(ENEMY, 'stronghold', 'enemy'), site(ENEMY, 'foundry', 'enemy', -7, -4), site(ENEMY, 'foundry', 'enemy', 4, 8),
@@ -244,6 +253,37 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Both camps fall. Captain Renn reads the two thousand names aloud on an open channel, to both armies. It takes three hours. Nobody fires. Then the Prelate answers with a single line: come to Cinder and say it to our faces.',
   },
   {
+    id: 'sea-1', title: 'The Narrow Sea', world: 'Coast of Aurelia', biome: 'sea', seed: 71, energy: 4500,
+    briefing: [
+      { speaker: MARSH, text: 'Cinder is an answer, but the lifters that would take us there launch from the coast, and there is a fleet across the harbour mouth. Ore carriers, mostly. Somebody has put guns on them.' },
+      { speaker: VARGA, text: 'At the head of it is the Leviathan, a whole refinery that floats. Destroyers for their submarines, cruisers for their jets, battleships for everything else. Do not send a battleship anywhere alone.' },
+    ],
+    buildings: [
+      ...HARBOUR, ...shipCamp('centre', 2), ...shipCamp('north', 2), site(ENEMY, 'slipway', 'enemy', 0, 0),
+      site(ENEMY, 'sentinel', 'enemy', -9, 4), site(ENEMY, 'urchin', 'enemy', -4, 9), site(ENEMY, 'depot', 'enemy', 7, 3),
+    ],
+    forces: [
+      ours('home', [['cutter', 2], ['destroyer', 5], ['cruiser', 1], ['battleship', 1]], 10, -11), ours('home', [['barge', 2]], 10, 5),
+      guards('homeGate', [['skiff', 4]]),
+      guards('centre', [['corsair', 3], ['skiff', 3]], -4, 6),
+      guards('north', [['corsair', 3], ['lurker', 3]], -4, 6),
+      guards('enemy', [['leviathan', 1]], -8, 9, 'The Leviathan'),
+      guards('enemy', [['corsair', 4], ['bombard', 2], ['eel', 3]], -5, 5),
+    ],
+    raids: [
+      { cue: { at: 75 }, every: 70, grow: 0.15, from: 'centre', units: [['skiff', 3], ['corsair', 1]] },
+      { cue: { at: 150 }, every: 95, grow: 0.15, from: 'north', units: [['lurker', 2], ['corsair', 1]] },
+    ],
+    stages: [{ type: 'destroy', name: 'The Leviathan', text: 'Sink the Leviathan' }],
+    radio: [
+      { cue: { at: 3 }, speaker: MARSH, text: 'The shipyard builds everything that floats, and a few things that do not. Barges gather crystal from the shallows by themselves.' },
+      { cue: { at: 30 }, speaker: 'Petrel One', text: 'Guns cannot touch a submarine. If something is hitting you and you cannot see why, send for a destroyer.' },
+      { cue: { at: 77 }, speaker: 'Petrel One', text: 'Fast boats coming round the middle island. They have painted eyes on the bows.' },
+      { cue: { at: 210 }, speaker: ORAS, text: 'Our children had never seen a sea. We told them it was a story. You may imagine how they looked at it.' },
+    ],
+    victory: 'The Leviathan goes down slowly, upright, with all its lamps on. Union boats pick its crew out of the water until morning. Most of them had never learned to swim. There had never been anywhere to do it.',
+  },
+  {
     id: 'air-1', title: 'Red Sky', world: 'Cinder', biome: 'ash', seed: 58, energy: 4500,
     briefing: [
       { speaker: VARGA, text: 'We are going to Cinder, and their jets are in the way. They fly from an air base in the north-east called the Rookery.' },
@@ -364,9 +404,36 @@ export const SKIRMISH: Mission = {
   victory: 'The plain is quiet from one end to the other.',
 };
 
-/** Two submarine fleets on the sea floor. */
+/** Two fleets of warships among islands, with submarines below them and jets above. */
 export const SEA_SKIRMISH: Mission = {
-  id: 'open-sea', title: 'Underwater battle', world: 'Hale', biome: 'deep', seed: 17, energy: 6000,
+  id: 'open-sea', title: 'Sea battle', world: 'Aurelia', biome: 'sea', seed: 27, energy: 8000,
+  briefing: [],
+  buildings: [
+    ...HARBOUR, site(PLAYER, 'shipyard', 'home', 3, 10), site(PLAYER, 'airfield', 'home', -8, -5), site(PLAYER, 'flak', 'home', 11, 2),
+    ...shipCamp('enemy', 3), site(ENEMY, 'slipway', 'enemy', 4, 9), site(ENEMY, 'aerie', 'enemy', 6, -6), site(ENEMY, 'spire', 'enemy', -6, 9),
+    ...shipCamp('enemyGate'), ...shipCamp('north', 1), ...shipCamp('east', 1),
+  ],
+  forces: [
+    ours('home', [['jet', 3], ['bomber', 1]]), guards('enemy', [['wasp', 4]]),
+    ours('home', [['barge', 4]], 11, 5),
+    ours('homeGate', [['battleship', 4], ['cruiser', 6], ['destroyer', 12], ['cutter', 6], ['barracuda', 4]], 2, -2),
+    guards('centre', [['skiff', 9], ['corsair', 8], ['eel', 4]]),
+    guards('enemyGate', [['corsair', 9], ['skiff', 6], ['bombard', 4], ['lurker', 3]], -5, 6),
+    guards('north', [['corsair', 5], ['lurker', 4]], -4, 6), guards('east', [['corsair', 5], ['lurker', 4]], -6, 5),
+    guards('enemy', [['leviathan', 1], ['corsair', 11], ['bombard', 6], ['lurker', 5]], -8, 8),
+  ],
+  raids: [
+    { cue: { at: 75 }, every: 75, grow: 0.05, from: 'enemyGate', units: [['skiff', 5], ['corsair', 3]] },
+    { cue: { at: 110 }, every: 110, grow: 0.05, from: 'enemy', units: [['corsair', 4], ['lurker', 3]] },
+    { cue: { at: 90 }, every: 130, from: 'enemy', units: [['wasp', 2]] },
+  ],
+  stages: [{ type: 'destroyAll', text: 'Sink the Ascendancy fleet and its yards' }],
+  victory: 'The smoke drifts off to the south. For the first time all day you can hear the sea.',
+};
+
+/** Two submarine fleets on the sea floor. */
+export const DEEP_SKIRMISH: Mission = {
+  id: 'open-deep', title: 'Underwater battle', world: 'Hale', biome: 'deep', seed: 17, energy: 6000,
   briefing: [],
   buildings: [
     ...SEA_BASE, site(PLAYER, 'dock', 'home', 2, 9), site(PLAYER, 'battery', 'home', 10, 1),

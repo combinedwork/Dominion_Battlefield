@@ -2,14 +2,16 @@
 
 An original science-fiction real-time strategy game for the browser, fought on the ground. Harvest energy
 crystal, build a base, raise an army and take a battlefield 1.3 km across. **The Cinder War** is a story
-campaign of ten missions on three worlds: green Aurelia, volcanic Cinder and frozen Hale, one of them on the sea
-floor under Hale's ice. **Open battle** puts two bases and about two hundred units on one field from the first
-minute, and **Underwater battle** does the same with submarines. There is no multiplayer yet.
+campaign of eleven missions on three worlds: green Aurelia, volcanic Cinder and frozen Hale, one of them on the
+open sea and one on the sea floor under Hale's ice. **Open battle** puts two bases and about two hundred units on one field from the first
+minute. **Sea battle** does the same with warships among islands, and **Underwater battle** with submarines. There is no multiplayer yet.
 
 - **Soldiers**: rifle squads, rocket squads that can also hit aircraft, and medics who heal the squads around them.
 - **Aircraft**: jets and bombers fly from an airfield with four pads, attack, and return to rearm. Flak guns,
   rocket squads and jets can shoot aircraft down.
-- **Submarines**: scout, attack and missile submarines, built in a dock. They only appear in underwater battles.
+- **Submarines**: scout, attack and missile submarines, built in a dock. They fight in sea and underwater battles.
+- **Warships**: patrol boats, destroyers, missile cruisers and battleships, built in a shipyard. Guns cannot hit
+  submarines, so destroyers hunt them with depth charges.
 
 Built with TypeScript, Vite, Three.js (WebGL 2) and React. Every model, texture,
 landscape, sound and note of music is generated in code; there are no external assets.
@@ -71,6 +73,7 @@ tests/
 - All player orders go through `sim/commands.ts`, the single path that networking would later replicate.
 - Groups share one search outwards from their goal, so ordering a hundred units costs about as much as one.
 - To add a mission, append an entry to `story/campaign.ts`. The tests play every mission to check it can be won.
+- At sea the open ground is water and rock is islands, so ships use the same movement and paths as tanks.
 - Height is only for looks: the rules see a flat grid of tiles where rock and water are impassable.
 - Aircraft ignore the grid and live in `sim/systems/flight.ts`: take off, attack run, return to a pad, rearm.
 - Units and buildings are instanced per kind, so army size barely affects draw calls.

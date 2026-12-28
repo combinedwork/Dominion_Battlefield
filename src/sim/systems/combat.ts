@@ -1,6 +1,6 @@
 import { angleDelta, turnTowards } from '../../core/math';
 import { RULES, VERSUS } from '../../config/definitions';
-import type { WeaponDef } from '../../config/definitions';
+import type { WeaponDef, WeaponStyle } from '../../config/definitions';
 import { distanceTo } from '../entities';
 import type { Entity, Projectile, Unit } from '../entities';
 import type { World } from '../World';
@@ -13,8 +13,26 @@ const chaseRange = (u: Unit, weapon: WeaponDef): number => Math.min(u.def.sight,
 
 const airborne = (e: Entity): boolean => e.type === 'unit' && !!e.def.air && !e.landed;
 
+const submerged = (e: Entity): boolean => e.type === 'unit' && !!e.def.hover;
+
+/** Submarines are only hurt by torpedoes and depth charges, and depth charges hurt nothing else. */
+const reaches = (style: WeaponStyle, e: Entity): boolean => (submerged(e) ? style === 'torpedo' || style === 'depth' : style !== 'depth');
+
 /** Whether a weapon can be aimed at something where it is now. Aircraft on their pads count as ground targets. */
-export const canHit = (weapon: WeaponDef, e: Entity): boolean => weapon.aims === 'both' || (weapon.aims === 'air') === airborne(e);
+const canHit = (weapon: WeaponDef, e: Entity): boolean => reaches(weapon.style, e) && (weapon.aims === 'both' || (weapon.aims === 'air') === airborne(e));
+
+/** The weapon something would use on a target, or null if it has none that can hit it. */
+export function weaponFor(e: Entity, target: Entity): WeaponDef | null {
+  const { weapon, second } = e.def;
+  return weapon && canHit(weapon, target) ? weapon : second && canHit(second, target) ? second : null;
+}
+
+/** Within `range`, which is meant for the main weapon and shrinks when only a shorter one can hit the target. */
+function inReach(e: Entity, target: Entity, range: number): boolean {
+  const weapon = e.def.weapon ? weaponFor(e, target) : undefined;
+  if (weapon === null) return false;
+  return distanceTo(e.x, e.y, target) <= range + (weapon ? weapon.range - e.def.weapon!.range : 0);
+}
 
 export function updateCombat(world: World, dt: number): void {
   for (const e of [...world.entities.values()]) {
@@ -27,7 +45,7 @@ export function updateCombat(world: World, dt: number): void {
     if (e.type === 'unit' ? e.def.air : e.progress < 1) continue;
     e.cooldown = Math.max(0, e.cooldown - dt);
     const target = e.type === 'unit' ? unitTarget(world, e, weapon, dt) : autoTarget(world, e, weapon.range);
-    aimAndFire(world, e, weapon, target, dt);
+    aimAndFire(world, e, target, dt);
   }
   updateProjectiles(world, dt);
 }
@@ -38,9 +56,8 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
   let best: Entity | null = null;
   let bestScore = Infinity;
   for (const o of world.entities.values()) {
-    if (o.owner === e.owner || (e.def.weapon && !canHit(e.def.weapon, o))) continue;
+    if (o.owner === e.owner || !inReach(e, o, range)) continue;
     const d = distanceTo(e.x, e.y, o);
-    if (d > range) continue;
     // Shoot things that shoot back before harmless structures.
     const score = d + (o.def.weapon ? 0 : 4);
     if (score < bestScore && vision.sees(o)) {
@@ -54,7 +71,7 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
 /** Keeps the current target while it stays in range, otherwise finds a new one. */
 export function autoTarget(world: World, e: Entity, range: number): Entity | null {
   const current = world.entities.get(e.targetId);
-  const valid = current && distanceTo(e.x, e.y, current) <= range && world.vision[e.owner].sees(current) && canHit(e.def.weapon!, current) ? current : null;
+  const valid = current && inReach(e, current, range) && world.vision[e.owner].sees(current) ? current : null;
   // Structures are only a fallback target: keep looking for armed hostiles meanwhile.
   if (valid?.def.weapon) return valid;
   // Looking around costs the most in a big battle, so units take turns at it.
@@ -77,18 +94,18 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
       return null;
     }
     // It took off or landed, and this weapon can no longer be aimed at it.
-    if (!canHit(weapon, target)) {
+    if (!weaponFor(u, target)) {
       u.order = { type: 'idle' };
       u.path = [];
       return null;
     }
-    pursue(world, u, target, weapon, dt);
+    pursue(world, u, target, dt);
     return target;
   }
   if (order.type === 'attackMove') {
     const target = autoTarget(world, u, chaseRange(u, weapon));
     if (target) {
-      pursue(world, u, target, weapon, dt);
+      pursue(world, u, target, dt);
       return target;
     }
     if (u.targetId) {
@@ -112,7 +129,7 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
       return autoTarget(world, u, weapon.range);
     }
     const target = autoTarget(world, u, chaseRange(u, weapon));
-    if (target) pursue(world, u, target, weapon, dt);
+    if (target) pursue(world, u, target, dt);
     else if (away >= 3 && !u.path.length) world.setPath(u, order);
     return target;
   }
@@ -120,9 +137,10 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
   return autoTarget(world, u, weapon.range);
 }
 
-function pursue(world: World, u: Unit, target: Entity, weapon: WeaponDef, dt: number): void {
+function pursue(world: World, u: Unit, target: Entity, dt: number): void {
+  const range = weaponFor(u, target)?.range ?? 0;
   u.chaseTimer -= dt;
-  if (distanceTo(u.x, u.y, target) <= weapon.range * 0.95 && world.vision[u.owner].sees(target)) {
+  if (distanceTo(u.x, u.y, target) <= range * 0.95 && world.vision[u.owner].sees(target)) {
     u.path = [];
     u.chaseTimer = 0;
   } else if (u.chaseTimer <= 0) {
@@ -131,7 +149,7 @@ function pursue(world: World, u: Unit, target: Entity, weapon: WeaponDef, dt: nu
   }
 }
 
-function aimAndFire(world: World, e: Entity, weapon: WeaponDef, target: Entity | null, dt: number): void {
+function aimAndFire(world: World, e: Entity, target: Entity | null, dt: number): void {
   e.targetId = target?.id ?? 0;
   if (!target) {
     if (e.type === 'unit') e.aim = turnTowards(e.aim, e.heading, TURRET_TURN * dt);
@@ -140,7 +158,8 @@ function aimAndFire(world: World, e: Entity, weapon: WeaponDef, target: Entity |
   const want = Math.atan2(target.y - e.y, target.x - e.x);
   e.aim = turnTowards(e.aim, want, TURRET_TURN * dt);
   if (e.cooldown > 0 || Math.abs(angleDelta(e.aim, want)) > 0.12) return;
-  if (distanceTo(e.x, e.y, target) > weapon.range || !world.vision[e.owner].sees(target)) return;
+  const weapon = weaponFor(e, target);
+  if (!weapon || distanceTo(e.x, e.y, target) > weapon.range || !world.vision[e.owner].sees(target)) return;
   fire(world, e, weapon, target);
 }
 
@@ -171,7 +190,7 @@ function heal(world: World, medic: Unit, dt: number): void {
 }
 
 /** Lands where it was aimed, whatever the target does. */
-const lobbed = (p: Projectile): boolean => p.style === 'arc' || p.style === 'bomb';
+const lobbed = (p: Projectile): boolean => p.style === 'arc' || p.style === 'bomb' || p.style === 'depth';
 
 function updateProjectiles(world: World, dt: number): void {
   world.projectiles = world.projectiles.filter((p) => {
@@ -207,7 +226,7 @@ function updateProjectiles(world: World, dt: number): void {
 /** Hurts every hostile in the burst, less towards its rim. */
 function burst(world: World, p: Projectile): void {
   for (const e of [...world.entities.values()]) {
-    if (e.owner === p.owner || airborne(e) !== p.high) continue;
+    if (e.owner === p.owner || airborne(e) !== p.high || !reaches(p.style, e)) continue;
     const d = distanceTo(p.x, p.y, e);
     if (d < p.splash) applyDamage(world, e, p.damage * VERSUS[p.style][e.def.armour] * (1 - 0.6 * (d / p.splash)), p.sourceId);
   }
@@ -226,6 +245,6 @@ export function applyDamage(world: World, target: Entity, damage: number, attack
   // Idle combat units answer fire from beyond their own range.
   if (target.type === 'unit' && target.def.weapon && !target.def.air && (target.order.type === 'idle' || target.order.type === 'guard') && !target.targetId) {
     const attacker = world.entities.get(attackerId);
-    if (attacker && canHit(target.def.weapon, attacker)) target.order = { type: 'attack', targetId: attacker.id };
+    if (attacker && weaponFor(target, attacker)) target.order = { type: 'attack', targetId: attacker.id };
   }
 }

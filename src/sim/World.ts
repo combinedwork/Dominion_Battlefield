@@ -2,6 +2,7 @@ import { BUILDINGS, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { BuildingKind, Owner, UnitKind, WeaponStyle } from '../config/definitions';
 import { Emitter } from '../core/Emitter';
 import type { Vec } from '../core/vec';
+import { roomFor } from './entities';
 import type { Building, Entity, Projectile, Unit } from './entities';
 import { generateMap } from './GameMap';
 import type { GameMap, Place } from './GameMap';
@@ -176,7 +177,7 @@ export class World {
 
   /** Sends units to fight their way to a point. */
   advance(units: Unit[], to: Vec): void {
-    const slots = this.openGround(to, units.length);
+    const slots = this.openGround(to, units.length, undefined, roomFor(units));
     units.forEach((u, i) => {
       const slot = slots[i] ?? to;
       u.order = { type: 'attackMove', x: slot.x, y: slot.y };
@@ -189,8 +190,8 @@ export class World {
     u.path = [];
   }
 
-  /** Centres of free tiles spreading out from a point, all reachable from each other. */
-  openGround(at: Vec, count: number, ignoring: ReadonlySet<Unit> = new Set()): Vec[] {
+  /** Centres of free tiles spreading out from a point, all reachable from each other and `apart` tiles from one to the next. */
+  openGround(at: Vec, count: number, ignoring: ReadonlySet<Unit> = new Set(), apart = 1): Vec[] {
     const { map } = this;
     const start = map.nearestPassable(at.x, at.y);
     if (!start) return [];
@@ -200,7 +201,7 @@ export class World {
     const out: Vec[] = [];
     while (open.length && out.length < count) {
       const t = open.shift()!;
-      if (!taken.has(map.index(t.x, t.y))) out.push({ x: t.x + 0.5, y: t.y + 0.5 });
+      if ((t.x - start.x) % apart === 0 && (t.y - start.y) % apart === 0 && !taken.has(map.index(t.x, t.y))) out.push({ x: t.x + 0.5, y: t.y + 0.5 });
       for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
         const i = map.index(t.x + dx, t.y + dy);
         if (!map.passable(t.x + dx, t.y + dy) || seen.has(i)) continue;

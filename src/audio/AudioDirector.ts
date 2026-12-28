@@ -9,7 +9,7 @@ import type { Buffers, Mixer } from './mixer';
 import type { Mood } from './score';
 import type { SoundName } from './synth';
 
-const GUNS: Record<WeaponStyle, SoundName> = { rifle: 'rifle', bolt: 'bolt', shell: 'cannon', arc: 'mortar', lance: 'lance', missile: 'missile', bomb: 'bomb', torpedo: 'torpedo' };
+const GUNS: Record<WeaponStyle, SoundName> = { rifle: 'rifle', bolt: 'bolt', shell: 'cannon', arc: 'mortar', lance: 'lance', missile: 'missile', bomb: 'bomb', torpedo: 'torpedo', depth: 'mortar' };
 /** Ascendancy weapons speak a fourth lower. */
 const pitch = (owner: Owner): number => (owner === PLAYER ? 1 : 0.76);
 /** Recent nearby damage that brings the music to full heat. */
@@ -112,7 +112,7 @@ export class AudioDirector {
     events.on('shot', ({ projectile: p }) => this.client.watches(p.x, p.y) && this.play(GUNS[p.style], { at: this.point(p.x, p.y), rate: pitch(p.owner) }));
     events.on('impact', ({ x, y, style }) => {
       if (!this.client.watches(x, y)) return;
-      if (style === 'arc' || style === 'lance' || style === 'bomb') this.play('pop', { at: this.point(x, y) });
+      if (style === 'arc' || style === 'lance' || style === 'bomb' || style === 'depth') this.play('pop', { at: this.point(x, y) });
       else if (style === 'shell' || style === 'missile' || style === 'torpedo') this.play('hit', { at: this.point(x, y) });
     });
     events.on('launched', ({ unit: u }) => this.client.watches(u.x, u.y) && this.play('jet', { at: this.point(u.x, u.y), rate: pitch(u.owner) }));
@@ -127,8 +127,8 @@ export class AudioDirector {
     events.on('destroyed', ({ entity: e }) => {
       if ((e.type === 'unit' && e.def.armour === 'soft') || !this.client.watches(e.x, e.y)) return;
       const at = this.point(e.x, e.y);
-      if (e.kind === 'colossus') this.play('groan', { at });
-      this.play(e.type === 'building' || e.kind === 'colossus' ? 'boom' : 'blast', { at, rate: e.def.armour === 'light' ? 1.2 : 1 });
+      if (e.kind === 'colossus' || e.kind === 'leviathan') this.play('groan', { at });
+      this.play(e.type === 'building' || e.kind === 'colossus' || e.kind === 'leviathan' ? 'boom' : 'blast', { at, rate: e.def.armour === 'light' ? 1.2 : 1 });
     });
     events.on('constructionComplete', ({ building }) => building.owner === PLAYER && this.play('built'));
     events.on('unitReady', ({ unit }) => unit.owner === PLAYER && this.play('ready'));

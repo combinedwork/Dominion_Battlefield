@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { GameClient } from '../app/GameClient';
-import { BUILDINGS, LAND_MENU, PLAYER, SEA_MENU } from '../config/definitions';
+import { BUILDINGS, MENUS, PLAYER } from '../config/definitions';
 import { clamp } from '../core/math';
 import type { Vec } from '../core/vec';
 import { commands } from '../sim/commands';
@@ -148,7 +148,7 @@ export class GroundRenderer {
     const look = BIOMES[biome];
     const land = `${biome}-${seed}`;
     if (land === this.shown) this.field.map = world.map;
-    else this.field = new Heightfield(world.map, seed);
+    else this.field = new Heightfield(world.map, seed, biome === 'sea');
     if (land !== this.shown) {
       this.shown = land;
       for (const old of [this.terrain, this.props]) {
@@ -274,7 +274,7 @@ export class GroundRenderer {
         }
         const hurt = e.hp < e.maxHp * 0.995;
         const share = e.type === 'building' && e.progress < 1 ? e.progress : e.hp / e.maxHp;
-        if (e.type === 'unit' && high > 0.02) overlay.dot(p.clone().setY(p.y + 3), e.kind === 'colossus' || e.kind === 'kraken' ? 9 : e.def.weapon ? 5 : 4, colour, high);
+        if (e.type === 'unit' && high > 0.02) overlay.dot(p.clone().setY(p.y + 3), ['colossus', 'kraken', 'leviathan'].includes(e.kind) ? 9 : e.def.weapon ? 5 : 4, colour, high);
         // From high up, a bar per unit would bury the army it describes.
         const close = high < 0.5 || e.type === 'building' || client.selection.size <= 5;
         if (client.hovered === e.id || ((selected || hurt) && close)) {
@@ -336,7 +336,7 @@ export class GroundRenderer {
     canvas.height = height;
     const g = canvas.getContext('2d')!;
     this.renderer.setClearColor(0x000000, 0);
-    for (const kind of new Set([LAND_MENU, SEA_MENU].flatMap((m) => [...m.buildings, ...m.units]))) {
+    for (const kind of new Set(Object.values(MENUS).flatMap((m) => [...m.buildings, ...m.units]))) {
       const model = this.army.portrait(kind);
       scene.add(model);
       const sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());

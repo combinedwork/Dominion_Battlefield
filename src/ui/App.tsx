@@ -178,6 +178,7 @@ function BuildMenu({ client }: { client: GameClient }) {
 
 const SHORT: Partial<Record<UnitKind | BuildingKind, string>> = {
   flak: 'Flak', rifles: 'Rifles', rockets: 'Rockets', medics: 'Medics', scout: 'Scout', tank: 'Tank', artillery: 'Artillery', jet: 'Jet', bomber: 'Bomber',
+  cutter: 'Patrol', destroyer: 'Destroyer', cruiser: 'Cruiser', battleship: 'Battleship', barge: 'Barge',
 };
 
 function Selection({ client }: { client: GameClient }) {

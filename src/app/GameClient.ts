@@ -6,7 +6,7 @@ import { commands } from '../sim/commands';
 import type { Building, Entity, Unit } from '../sim/entities';
 import type { Mission } from '../sim/mission';
 import { World } from '../sim/World';
-import { CAMPAIGN, SEA_SKIRMISH, SKIRMISH } from '../story/campaign';
+import { CAMPAIGN, DEEP_SKIRMISH, SEA_SKIRMISH, SKIRMISH } from '../story/campaign';
 import { loadProgress, saveProgress } from './progress';
 import { loadSound, saveSound } from './soundSettings';
 import type { SoundSettings } from './soundSettings';
@@ -114,8 +114,8 @@ export class GameClient {
     this.enter('play', this.world.mission);
   }
 
-  skirmish(where: 'land' | 'sea' = 'land'): void {
-    this.enter('play', where === 'sea' ? SEA_SKIRMISH : SKIRMISH);
+  skirmish(where: 'land' | 'sea' | 'deep' = 'land'): void {
+    this.enter('play', { land: SKIRMISH, sea: SEA_SKIRMISH, deep: DEEP_SKIRMISH }[where]);
   }
 
   /** Back to the title, with a battle under way behind it. */

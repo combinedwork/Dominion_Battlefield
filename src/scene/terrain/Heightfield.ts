@@ -19,19 +19,24 @@ const smooth = (a: number, b: number, v: number): number => {
 export class Heightfield {
   /** Samples per side. */
   readonly n: number;
+  /** What things stand or float on. */
   readonly heights: Float32Array;
+  /** The ground itself, which at sea lies below the surface everywhere but on islands. */
+  readonly bed: Float32Array;
   /** How far into rock (positive) or water a sample lies, in tiles. */
   readonly rock: Float32Array;
   readonly water: Float32Array;
 
   /** `map` is swapped when the same land is fought over again. */
-  constructor(public map: GameMap, private seed: number) {
+  constructor(public map: GameMap, private seed: number, sea = false) {
     const n = (this.n = map.size * DETAIL + 1);
     this.heights = new Float32Array(n * n);
+    this.bed = sea ? new Float32Array(n * n) : this.heights;
     this.rock = new Float32Array(n * n);
     this.water = new Float32Array(n * n);
-    const rock = depth(map, Terrain.Rock);
-    const water = depth(map, Terrain.Water);
+    const rock = depth(map, (t) => t === Terrain.Rock);
+    const water = depth(map, (t) => t === Terrain.Water);
+    const open = sea ? depth(map, (t) => t !== Terrain.Rock) : water;
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
         const x = i / DETAIL;
@@ -44,9 +49,21 @@ export class Heightfield {
         const k = j * n + i;
         this.rock[k] = r;
         this.water[k] = w;
-        this.heights[k] = this.shape(x, y, r, w);
+        if (sea) {
+          this.bed[k] = this.island(x, y, r, sample(open, map.size, wx, wy));
+          this.heights[k] = Math.max(this.bed[k], WATER_LEVEL);
+        } else this.heights[k] = this.shape(x, y, r, w);
       }
     }
+  }
+
+  /** Sandy shallows, a beach, then hills. The shore lies just inside the rock, so ships never sail over land. */
+  private island(x: number, y: number, rock: number, open: number): number {
+    if (rock <= 0.35) return WATER_LEVEL - 0.6 - 2.4 * Math.max(0, open - rock);
+    const { seed } = this;
+    const crag = fbm(x * 0.42, y * 0.42, seed + 9, 4);
+    const hill = fbm(x * 0.09, y * 0.09, seed + 10, 2);
+    return WATER_LEVEL - 0.6 + smooth(0.35, 1.3, rock) * 3.4 + smooth(1.1, 2.6, rock) * (3 + 15 * hill) * (0.5 + crag) + Math.max(0, Math.min(rock, 9) - 1.2) * (0.5 + 2.6 * crag);
   }
 
   private shape(x: number, y: number, rock: number, water: number): number {
@@ -106,11 +123,11 @@ export class Heightfield {
   }
 }
 
-/** Distance in tiles from each tile of a type to the nearest tile of another type; 0 outside it. */
-function depth(map: GameMap, type: number): Float32Array {
+/** Distance in tiles from each tile of a kind to the nearest tile of another; 0 outside it. */
+function depth(map: GameMap, inside: (type: number) => boolean): Float32Array {
   const { size } = map;
   const d = new Float32Array(size * size);
-  for (let i = 0; i < d.length; i++) d[i] = map.terrain[i] === type ? 99 : 0;
+  for (let i = 0; i < d.length; i++) d[i] = inside(map.terrain[i]) ? 99 : 0;
   const relax = (x: number, y: number, dx: number, dy: number): void => {
     const nx = x + dx;
     const ny = y + dy;

@@ -38,6 +38,14 @@ export const BIOMES: Record<Biome, BiomeLook> = {
     exposure: 0.95,
     dust: [0.2, 0.26, 0.24],
   },
+  sea: {
+    sun: { yaw: 0.75, pitch: 0.7, colour: 0xffecce, intensity: 3.7 },
+    sky: { zenith: [0.09, 0.25, 0.54], horizon: [0.56, 0.7, 0.8], cloud: [1, 0.97, 0.93], clouds: 0.5, opacity: 0.85 },
+    ambient: { sky: 0xa6cbf0, ground: 0x3f6670, intensity: 0.75 },
+    fog: { colour: [0.42, 0.57, 0.67], density: 0.00055 },
+    exposure: 1.02,
+    dust: [0.42, 0.45, 0.45],
+  },
   ice: {
     sun: { yaw: 0.4, pitch: 0.42, colour: 0xfff0dc, intensity: 3.1 },
     sky: { zenith: [0.012, 0.024, 0.06], horizon: [0.3, 0.42, 0.55], cloud: [0.7, 0.8, 0.95], clouds: 0.25, opacity: 0.3 },

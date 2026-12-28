@@ -2,6 +2,7 @@ import { BUILDINGS, ENEMY, PLAYER, UNITS } from '../config/definitions';
 import type { BuildingKind, Owner, UnitKind } from '../config/definitions';
 import type { Vec } from '../core/vec';
 import type { Biome, Place } from './GameMap';
+import { roomFor } from './entities';
 import type { Unit } from './entities';
 import { park } from './systems/flight';
 import type { World } from './World';
@@ -43,7 +44,7 @@ export interface Raid {
   every?: number;
   /** Extra units per repeat, as a share of the first. */
   grow?: number;
-  /** Comes out of the nearest surviving foundry, grotto or stronghold (jets: aerie) to this place, and stops when none is left; or `lands` there directly. */
+  /** Comes out of the nearest surviving foundry, grotto, slipway or stronghold (jets: aerie) to this place, and stops when none is left; or `lands` there directly. */
   from: Place;
   lands?: boolean;
   /** Heads here instead of the player's nearest building. */
@@ -200,7 +201,7 @@ export class MissionRunner {
     const p = this.world.places[r.from];
     const d = (b: Vec): number => Math.hypot(b.x - p.x, b.y - p.y);
     return this.world.buildings(ENEMY)
-      .filter((b) => (UNITS[r.units[0][0]].air ? b.def.pads : ['foundry', 'grotto', 'stronghold'].includes(b.kind)))
+      .filter((b) => (UNITS[r.units[0][0]].air ? b.def.pads : ['foundry', 'grotto', 'slipway', 'stronghold'].includes(b.kind)))
       .sort((a, b) => d(a) - d(b))[0];
   }
 
@@ -227,8 +228,8 @@ export class MissionRunner {
 
   private deploy(owner: Owner, at: Vec, units: Troops, name = ''): Unit[] {
     const { world } = this;
-    const total = units.reduce((n, [, count]) => n + count, 0);
-    const spots = world.openGround(at, total);
+    const all = units.flatMap(([kind, count]) => Array.from({ length: count }, () => ({ def: UNITS[kind] })));
+    const spots = world.openGround(at, all.length, undefined, all.length ? roomFor(all) : 1);
     const out: Unit[] = [];
     for (const [kind, count] of units) {
       for (let i = 0; i < count; i++) {

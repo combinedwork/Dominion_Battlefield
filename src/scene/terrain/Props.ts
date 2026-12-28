@@ -4,7 +4,7 @@ import { fbm, hash2 } from '../../core/noise';
 import { Terrain } from '../../sim/GameMap';
 import type { Biome } from '../../sim/GameMap';
 import type { Shroud } from '../Shroud';
-import { TILE } from './Heightfield';
+import { TILE, WATER_LEVEL } from './Heightfield';
 import type { Heightfield } from './Heightfield';
 
 const CELL = 32;
@@ -34,7 +34,7 @@ function part(g: THREE.BufferGeometry, colour: number, rough = 0, seed = 0): THR
 const merge = (...g: THREE.BufferGeometry[]): THREE.BufferGeometry => mergeGeometries(g)!;
 
 /** Trees, spires and boulders, about one metre across at scale 1 unless noted. */
-const SHAPES: Record<Biome, { tall: THREE.BufferGeometry[]; stone: number; tuft?: THREE.BufferGeometry }> = {
+const SHAPES: Record<Exclude<Biome, 'sea'>, { tall: THREE.BufferGeometry[]; stone: number; tuft?: THREE.BufferGeometry }> = {
   green: {
     tall: [
       merge(
@@ -90,6 +90,24 @@ const SHAPES: Record<Biome, { tall: THREE.BufferGeometry[]; stone: number; tuft?
   },
 };
 
+/** Palms on the beach and broadleaf woods behind. */
+const ISLAND = {
+  tall: [
+    merge(
+      ...[0, 1, 2, 3].map((i) => part(new THREE.CylinderGeometry(0.17 - i * 0.02, 0.21 - i * 0.02, 1.7, 5).rotateZ(-0.1 - i * 0.07).translate(0.08 + i * i * 0.11, 0.8 + i * 1.55, 0), 0x6b5840, 0.05, i)),
+      ...[0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const g = new THREE.PlaneGeometry(2.9, 0.85, 4, 1).rotateX(-Math.PI / 2).translate(1.45, 0, 0);
+        const p = g.getAttribute('position');
+        for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k), 0.35 * Math.sin(p.getX(k) * 1.1) - p.getX(k) ** 2 * 0.16, p.getZ(k) * (1.1 - p.getX(k) * 0.33));
+        return part(g.rotateY(i * 0.9).translate(1.1, 6.2, 0), [0x3f5a26, 0x4c682c, 0x587432][i % 3], 0.06, i);
+      }),
+    ),
+    SHAPES.green.tall[1],
+  ],
+  stone: 0x94866f,
+  tuft: undefined,
+};
+
 function tuft(): THREE.BufferGeometry {
   const blades = [0, 1, 2, 3, 4].map((i) => {
     const a = i * 1.26;
@@ -111,7 +129,7 @@ export class Props {
   constructor(field: Heightfield, biome: Biome, seed: number, shroud: Shroud) {
     shroud.cover(this.material);
     const { map } = field;
-    const shapes = SHAPES[biome];
+    const shapes = biome === 'sea' ? ISLAND : SHAPES[biome];
     const stone = part(new THREE.DodecahedronGeometry(1, 0).scale(1.1, 0.75, 0.9), shapes.stone, 0.45, 3);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -129,7 +147,15 @@ export class Props {
           for (let tx = cx; tx < cx + CELL; tx++) {
             const r = (k: number): number => hash2(tx * 7 + k, ty * 13 + k * 3, seed);
             const type = map.terrain[map.index(tx, ty)];
-            if (type === Terrain.Rock) {
+            if (biome === 'sea') {
+              for (let i = 0; i < (type === Terrain.Rock ? 4 : 0); i++) {
+                const [x, y] = [tx + r(10 + i), ty + r(80 + i)];
+                const above = field.at(x, y) - WATER_LEVEL;
+                if (above < 1.4 || fbm(tx * 0.13, ty * 0.13, seed + 60, 3) + r(24 + i) * 0.25 < 0.5) continue;
+                put(tall[above < 4 + r(20 + i) * 3 ? 0 : 1], x, y, 0.9 + r(30 + i) * 0.7, r(16 + i), (r(40 + i) - 0.5) * 0.2, 0.2);
+              }
+              if (type === Terrain.Rock && r(2) < 0.2) put(stones, tx + r(3), ty + r(4), 0.6 + r(6) ** 3 * 3, r(7), 0.3, 0.3);
+            } else if (type === Terrain.Rock) {
               const grove = fbm(tx * 0.11, ty * 0.11, seed + 60, 3);
               const many = biome === 'deep' ? (grove > 0.45 ? 2 : r(1) < 0.2 ? 1 : 0) : biome === 'green' ? (grove > 0.43 ? 4 : 0) : r(1) < 0.13 ? 1 : 0;
               for (let i = 0; i < many; i++) {

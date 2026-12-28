@@ -7,7 +7,8 @@ import type { ArmyView } from './ArmyView';
 import type { BiomeLook } from './biomes';
 import { Particles, Puff } from './effects/Particles';
 import { Streaks } from './effects/Streaks';
-import { TILE } from './terrain/Heightfield';
+import { Wakes } from './effects/Wakes';
+import { TILE, WATER_LEVEL } from './terrain/Heightfield';
 import type { Heightfield } from './terrain/Heightfield';
 
 const FIRE = new THREE.Color(2.6, 1.0, 0.28);
@@ -16,6 +17,7 @@ const SMOKE = new THREE.Color(0.5, 0.2, 0.08);
 const LIGHT: Record<Owner, THREE.Color> = { union: new THREE.Color(0.55, 1.5, 2.4), ascendancy: new THREE.Color(2.6, 0.8, 0.3) };
 const SHELL = new THREE.Color(2.6, 1.7, 0.8);
 const BUBBLE = new THREE.Color(0.42, 0.62, 0.68);
+const SPRAY = new THREE.Color(0.72, 0.82, 0.85);
 const VAPOUR = new THREE.Color(0.42, 0.42, 0.42);
 const MEND = new THREE.Color(0.5, 2.6, 1.0);
 const JET: Record<Owner, THREE.Color> = { union: new THREE.Color(0.5, 1.1, 2.4), ascendancy: new THREE.Color(2.6, 0.9, 0.25) };
@@ -49,6 +51,10 @@ export class BattleView {
   private time = 0;
   /** On the sea floor nothing burns: fire, smoke and sparks become bubbles. */
   private wet = false;
+  /** On the open sea, where misses throw up water and ships leave wakes. */
+  private afloat = false;
+  private wakes = new Wakes(WATER_LEVEL + 0.12);
+  private sinceWake = 0;
   private sinceDust = 0;
   private sinceSmoke = 0;
   private world!: World;
@@ -69,7 +75,7 @@ export class BattleView {
       }), SCORCHES);
     this.scorch.frustumCulled = false;
     this.scorch.renderOrder = 4;
-    this.group.add(this.scorch, this.streaks.mesh, this.particles.mesh);
+    this.group.add(this.scorch, this.wakes.mesh, this.streaks.mesh, this.particles.mesh);
     for (let i = 0; i < 3; i++) {
       const light = new THREE.PointLight(0xffa050, 0, 130, 1.6);
       this.flashes.push({ light, age: 1, life: 1, power: 0 });
@@ -82,6 +88,8 @@ export class BattleView {
     this.field = field;
     this.dust.setRGB(...look.dust);
     this.wet = world.mission.biome === 'deep';
+    this.afloat = world.mission.biome === 'sea';
+    this.wakes.clear();
     this.particles.clear();
     this.shots.clear();
     this.beams = [];
@@ -96,6 +104,8 @@ export class BattleView {
       const struck = world.entities.get(targetId);
       const above = struck?.type === 'unit' && (struck.def.air || struck.def.hover) ? this.army.position(struck, 1).y + 1.5 - at.y : 0;
       if (above > 3 && style !== 'bomb') at.y += above;
+      if (this.afloat && splash && above <= 3) this.geyser(at, splash * (style === 'depth' ? 5.5 : 4));
+      if (style === 'depth') return;
       if (style === 'arc' || style === 'bomb') this.explode(at, 7, true);
       else if (style === 'lance') this.explode(at, 5.5, true);
       else if (style === 'torpedo' && splash) this.explode(at, 7, true);
@@ -111,7 +121,7 @@ export class BattleView {
       }
       const at = this.army.position(e, 1);
       at.y += 2;
-      const size = e.type === 'building' ? e.def.w * 5.5 : e.kind === 'colossus' || e.kind === 'kraken' ? 22 : 7 + e.def.radius * 6;
+      const size = e.type === 'building' ? e.def.w * 5.5 : ['colossus', 'kraken', 'leviathan'].includes(e.kind) ? 22 : 7 + e.def.radius * 6;
       this.explode(e.kind === 'colossus' ? at.setY(at.y + 8) : at, size, true);
       if (e.type === 'building' || !(e.def.air || e.def.hover)) this.burn(e.x, e.y, size * 0.9);
       if (size < 16) return;
@@ -129,6 +139,12 @@ export class BattleView {
     for (const f of this.flashes) {
       f.age += dt;
       f.light.intensity = f.age < f.life ? f.power * (1 - f.age / f.life) ** 2 : 0;
+    }
+    this.wakes.update(this.time, this.afloat);
+    this.sinceWake += dt;
+    if (this.afloat && this.sinceWake > 0.16) {
+      this.sinceWake = 0;
+      this.leaveWakes(alpha);
     }
     this.streaks.begin();
     this.drawShots(alpha);
@@ -171,12 +187,13 @@ export class BattleView {
       if (watched) this.flash(from, 90, 0.3, 0xff7040);
     }
     if (!watched || this.far(from)) return;
+    if (p.style === 'depth') return;
     const big = p.style === 'shell' || p.style === 'arc' || p.style === 'missile' || p.style === 'torpedo';
     this.puff(from, Puff.Flash, big ? 0.14 : 0.07, big ? 2.2 : 0.6, big ? 3.4 : 1.1, p.style === 'bolt' ? LIGHT[p.owner] : SHELL);
     if (!big) return;
     const aim = new THREE.Vector3(p.tx - p.fromX, 0.15, p.ty - p.fromY).normalize();
     for (let i = 0; i < 3; i++) this.puff(from, Puff.Dust, 0.9, 0.5, 2.4, new THREE.Color(0.32, 0.31, 0.3), 1.6, aim.clone().multiplyScalar(5 + i * 3));
-    if (p.style === 'arc') for (let i = 0; i < 5; i++) this.puff(this.point(source.x, source.y, 0.4), Puff.Dust, 1.5, 1, 5, this.dust, 7);
+    if (p.style === 'arc' && !this.afloat) for (let i = 0; i < 5; i++) this.puff(this.point(source.x, source.y, 0.4), Puff.Dust, 1.5, 1, 5, this.dust, 7);
   }
 
   private drawShots(alpha: number): void {
@@ -187,12 +204,12 @@ export class BattleView {
       if (!shot || p.style === 'lance') continue;
       const total = Math.hypot(p.tx - p.fromX, p.ty - p.fromY) || 1;
       const target = this.world.entities.get(p.targetId);
-      const high = p.style !== 'arc' && p.style !== 'bomb' && target?.type === 'unit' && (target.def.air || target.def.hover) ? this.army.position(target, alpha).y + 1.5 : undefined;
+      const high = p.style !== 'arc' && p.style !== 'bomb' && p.style !== 'depth' && target?.type === 'unit' && (target.def.air || target.def.hover) ? this.army.position(target, alpha).y + 1.5 : undefined;
       const place = (x: number, y: number): THREE.Vector3 => {
         const f = Math.min(1, Math.hypot(x - p.fromX, y - p.fromY) / total);
         const end = high ?? this.field.at(p.tx, p.ty) + 1.4;
         // From the muzzle to the target in a line, or over the top for artillery.
-        const out = new THREE.Vector3(this.field.toWorld(x), shot.y0 + (end - shot.y0) * f + (p.style === 'arc' ? total * TILE * 0.42 * 4 * f * (1 - f) : p.style === 'bomb' ? (shot.y0 - end) * (f - f * f) : 0), this.field.toWorld(y));
+        const out = new THREE.Vector3(this.field.toWorld(x), shot.y0 + (end - shot.y0) * f + (p.style === 'arc' || p.style === 'depth' ? total * TILE * 0.42 * 4 * f * (1 - f) : p.style === 'bomb' ? (shot.y0 - end) * (f - f * f) : 0), this.field.toWorld(y));
         return out.lerp(shot.from, Math.max(0, 1 - f * 5));
       };
       const x = p.prevX + (p.x - p.prevX) * alpha;
@@ -200,7 +217,7 @@ export class BattleView {
       // Rounds from the fog appear as they come into sight.
       if (!this.client.watches(x, y)) continue;
       const head = place(x, y);
-      const back = { rifle: 0.35, bolt: 0.45, shell: 0.9, arc: 0.55, lance: 0, missile: 0.55, bomb: 0.05, torpedo: 0.35 }[p.style];
+      const back = { rifle: 0.35, bolt: 0.45, shell: 0.9, arc: 0.55, lance: 0, missile: 0.55, bomb: 0.05, torpedo: 0.35, depth: 0.05 }[p.style];
       const dx = ((p.tx - p.fromX) / total) * back;
       const dy = ((p.ty - p.fromY) / total) * back;
       const tail = place(x - dx, y - dy);
@@ -214,7 +231,7 @@ export class BattleView {
         if (Math.random() < 0.6 && !this.far(head)) this.puff(tail, Puff.Dust, 1.1, 0.35, 1.5, VAPOUR, 0.3);
         continue;
       }
-      if (p.style === 'bomb') {
+      if (p.style === 'bomb' || p.style === 'depth') {
         this.streaks.add(head.clone().setY(head.y + 1.6), head, 0.55, SHELL, 0.5, true);
         continue;
       }
@@ -239,6 +256,39 @@ export class BattleView {
         nozzle.y += e.kind === 'bomber' ? 2.4 : 1.4;
         this.streaks.add(nozzle.clone().addScaledVector(back, 7 + Math.random() * 2), nozzle, 0.55, JET[e.owner], 1.5, true);
       }
+    }
+  }
+
+  /** A column of water where something bursts in the sea. */
+  private geyser(at: THREE.Vector3, size: number): void {
+    if (this.far(at)) return;
+    const base = at.clone().setY(WATER_LEVEL + 0.5);
+    for (let i = 0; i < 9; i++) {
+      const up = size * (0.7 + i * 0.32);
+      this.puff(base, Puff.Dust, 0.7 + i * 0.07, size * 0.14, size * (0.42 - i * 0.022), SPRAY, 1.4, new THREE.Vector3(0, up, 0));
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.puff(base, Puff.Dust, 1.3, size * 0.15, size * 0.45, SPRAY, 0.6, new THREE.Vector3(Math.cos(a) * size * 0.8, 1, Math.sin(a) * size * 0.8));
+    }
+  }
+
+  private leaveWakes(alpha: number): void {
+    const p = new THREE.Vector3();
+    for (const e of this.world.entities.values()) {
+      if (e.type !== 'unit' || e.def.air || !this.client.watches(e.x, e.y)) continue;
+      const speed = Math.hypot(e.x - e.prevX, e.y - e.prevY) * 30;
+      if (speed < 0.4) continue;
+      this.army.position(e, alpha, p);
+      const dx = Math.cos(e.heading);
+      const dz = Math.sin(e.heading);
+      const half = e.def.radius * TILE;
+      const strength = Math.min(1, speed / 3) * (e.def.hover ? 0.6 : 1);
+      this.wakes.add(p.x - dx * half * 1.2, p.z - dz * half * 1.2, dx, dz, half * 0.34, speed * 1.3 + 1.2, strength * 0.75);
+      if (e.def.hover || p.distanceTo(this.camera) > 330) continue;
+      // Spray from the bow.
+      const bow = new THREE.Vector3(p.x + dx * half * 1.15, WATER_LEVEL + 0.4, p.z + dz * half * 1.15);
+      for (const s of [-1, 1]) this.puff(bow, Puff.Dust, 0.7, 0.3, 0.9 + half * 0.1, SPRAY, 0.5, new THREE.Vector3(-dz * s * 3, 1.6, dx * s * 3));
     }
   }
 
@@ -271,7 +321,7 @@ export class BattleView {
   private raiseDust(alpha: number): void {
     const p = new THREE.Vector3();
     for (const e of this.world.entities.values()) {
-      if (e.type !== 'unit' || (e.def.air && e.alt < 0.3) || Math.hypot(e.x - e.prevX, e.y - e.prevY) < 0.02 || Math.random() < 0.35 || !this.client.watches(e.x, e.y)) continue;
+      if (e.type !== 'unit' || (this.afloat && !e.def.air) || (e.def.air && e.alt < 0.3) || Math.hypot(e.x - e.prevX, e.y - e.prevY) < 0.02 || Math.random() < 0.35 || !this.client.watches(e.x, e.y)) continue;
       this.army.position(e, alpha, p);
       if (p.distanceTo(this.camera) > 330) continue;
       if (e.def.air || e.def.hover) {
@@ -313,18 +363,19 @@ export class BattleView {
       }
       if (e.type === 'unit' && e.def.armour === 'soft') continue;
       const wide = e.type === 'building' ? e.def.w * 2.6 : 1;
-      p.add(new THREE.Vector3((Math.random() - 0.5) * wide, e.type === 'building' ? 5 : e.kind === 'colossus' ? 13 : 2.4, (Math.random() - 0.5) * wide));
+      p.add(new THREE.Vector3((Math.random() - 0.5) * wide, e.type === 'building' ? 5 : e.kind === 'colossus' || e.kind === 'leviathan' ? 13 : e.def.ship ? 1.5 + e.def.radius * 3 : 2.4, (Math.random() - 0.5) * wide));
       if (building) {
         this.puff(p.setY(p.y - 4), Puff.Dust, 1.2, 1.5, 5, this.dust, 4);
         continue;
       }
-      const size = e.type === 'building' ? 3 : 1;
+      const size = e.type === 'building' ? 3 : e.def.ship ? 0.6 + e.def.radius : 1;
       this.puff(p, Puff.Smoke, 2.4, 0.7 * size, 2.7 * size, SMOKE, 0.7, new THREE.Vector3(1.6, 5, 0.8));
       if (health < 0.28) this.puff(p, Puff.Fire, 0.7, 0.6 * size, 1.5 * size, FIRE, 0.5, new THREE.Vector3(0.4, 3, 0.2));
     }
   }
 
   private burn(x: number, y: number, radius: number): void {
+    if (this.afloat) return;
     const { field } = this;
     const up = new THREE.Vector3(field.at(x - 0.6, y) - field.at(x + 0.6, y), 1.2 * TILE, field.at(x, y - 0.6) - field.at(x, y + 0.6)).normalize();
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28));

@@ -1,4 +1,4 @@
-import { UNITS } from '../../config/definitions';
+import { menuFor, UNITS } from '../../config/definitions';
 import type { World } from '../World';
 
 /** Raises unfinished buildings and runs factory production queues. */
@@ -11,7 +11,7 @@ export function updateConstruction(world: World, dt: number): void {
       if (b.progress > 0.9999) {
         b.progress = 1;
         world.events.emit('constructionComplete', { building: b });
-        if (b.def.bonusUnit) world.startHarvesting(world.spawnFrom(b, b.def.bonusUnit));
+        if (b.def.bonus) world.startHarvesting(world.spawnFrom(b, menuFor(world.mission.biome).worker));
       }
       continue;
     }

@@ -59,15 +59,21 @@ export function play(mission: Mission, seconds = 1500): World {
 function manageBase(world: World): void {
   const have = (kind: BuildingKind): number => world.buildings(PLAYER).filter((b) => b.kind === kind).length;
   if (!have('hq')) return;
-  const sea = world.mission.biome === 'deep';
-  const want: Record<string, number> = { refinery: 2, barracks: 1, factory: 2, airfield: 0, turret: 3, flak: 2, dock: 2, battery: 3 };
-  const next = menuFor(world.mission.biome).buildings.find((k) => have(k) < Math.min(want[k], (k === 'factory' || k === 'dock') && have('refinery') < 2 ? 1 : 9));
+  const { biome } = world.mission;
+  const { worker, yard } = menuFor(biome);
+  const want: Record<string, number> = { refinery: 2, barracks: 1, factory: 2, airfield: 0, turret: 3, flak: 2, dock: 2, battery: 3, shipyard: 2 };
+  const next = menuFor(world.mission.biome).buildings.find((k) => have(k) < Math.min(want[k], k === yard && have('refinery') < 2 ? 1 : 9));
   if (next && !commands.buildBlocker(world, next)) placeAnywhere(world, next);
   const count = (kind: string): number => world.units(PLAYER).filter((u) => u.kind === kind).length;
   const jobs = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
   if (jobs > 6 || (next && world.energy < 1800)) return;
-  if (count('harvester') < 5) commands.queueUnit(world, 'harvester');
-  if (sea) {
+  if (count(worker) < 5) commands.queueUnit(world, worker);
+  if (biome === 'sea') {
+    const rarest = ([['destroyer', 4], ['cruiser', 2], ['battleship', 1], ['barracuda', 1]] as const).map(([k, share]) => ({ k, n: count(k) / share })).sort((a, b) => a.n - b.n)[0].k;
+    commands.queueUnit(world, rarest);
+    return;
+  }
+  if (biome === 'deep') {
     commands.queueUnit(world, count('seawolf') * 5 < count('barracuda') ? 'seawolf' : 'barracuda');
     return;
   }
@@ -83,7 +89,7 @@ function command(world: World, attacking: boolean): boolean {
   const free = army.filter((u) => u.order.type === 'idle');
   const { home } = world.places;
   const mean = army.reduce((m, u) => ({ x: m.x + u.x / army.length, y: m.y + u.y / army.length }), { x: 0, y: 0 });
-  const hasBase = world.hasBuilding(PLAYER, 'factory') || world.hasBuilding(PLAYER, 'dock');
+  const hasBase = world.hasBuilding(PLAYER, menuFor(mission.biome).yard);
   const send = (units: Unit[], to: Vec): void => commands.attackMove(world, units.map((u) => u.id), to);
 
   if (stage.type === 'reach' && stage.name) {
@@ -105,9 +111,9 @@ function command(world: World, attacking: boolean): boolean {
     return true;
   }
   if (stage.type === 'survive') return false;
-  const ready = !hasBase || army.length >= 34 || (stage.type === 'destroy' && !!stage.within && world.time > 170);
+  const ready = !hasBase || army.length >= (mission.biome === 'sea' ? 18 : 34) || (stage.type === 'destroy' && !!stage.within && world.time > 170);
   if (!attacking && !ready) return false;
-  if (attacking && hasBase && army.length < 12) {
+  if (attacking && hasBase && army.length < (mission.biome === 'sea' ? 6 : 12)) {
     commands.move(world, army.map((u) => u.id), { x: home.x + 9, y: home.y - 9 });
     return false;
   }

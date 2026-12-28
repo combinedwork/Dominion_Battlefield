@@ -91,6 +91,9 @@ export interface Projectile {
   high: boolean;
 }
 
+/** Tiles between neighbours when a group lines up: large ships need more than one each. */
+export const roomFor = (units: { def: UnitDef }[]): number => Math.max(1, Math.round((units.reduce((n, u) => n + u.def.radius, 0) / units.length) * 2 + 0.3));
+
 /** Distance from a point to an entity's edge (0 when inside). */
 export function distanceTo(x: number, y: number, e: Entity): number {
   if (e.type === 'unit') return Math.max(0, Math.hypot(e.x - x, e.y - y) - e.def.radius);

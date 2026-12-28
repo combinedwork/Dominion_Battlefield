@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CAMPAIGN, SEA_SKIRMISH, SKIRMISH } from '../src/story/campaign';
+import { CAMPAIGN, DEEP_SKIRMISH, SEA_SKIRMISH, SKIRMISH } from '../src/story/campaign';
 import { ENEMY, PLAYER } from '../src/config/definitions';
 import { World } from '../src/sim/World';
 import { run } from './helpers';
 
 describe('missions', () => {
-  it.each([...CAMPAIGN, SKIRMISH, SEA_SKIRMISH].map((m) => [m.title, m] as const))('%s: sets up in full and names only things that appear', (_, m) => {
+  it.each([...CAMPAIGN, SKIRMISH, SEA_SKIRMISH, DEEP_SKIRMISH].map((m) => [m.title, m] as const))('%s: sets up in full and names only things that appear', (_, m) => {
     const world = new World(m);
     expect(world.buildings()).toHaveLength(m.buildings.length);
     expect(world.units()).toHaveLength(m.forces.flatMap((f) => f.units).reduce((n, [, c]) => n + c, 0));

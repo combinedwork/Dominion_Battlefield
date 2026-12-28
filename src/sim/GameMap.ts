@@ -3,8 +3,11 @@ import type { Vec } from '../core/vec';
 
 export const Terrain = { Ground: 0, Rock: 1, Water: 2, Plate: 3 } as const;
 export type TerrainType = (typeof Terrain)[keyof typeof Terrain];
-/** Green coast, volcanic ash, frozen moon and the sea floor. Decides the look and how much is under water, lava or ice melt. */
-export type Biome = 'green' | 'ash' | 'ice' | 'deep';
+/**
+ * Green coast, volcanic ash, frozen moon, open sea and the sea floor. Decides the look and how much is under
+ * water, lava or ice melt. At sea, open ground is the water ships sail on and rock is islands.
+ */
+export type Biome = 'green' | 'ash' | 'ice' | 'sea' | 'deep';
 
 /** Terrain, crystal deposits and building occupancy for a square map. */
 export class GameMap {
@@ -109,7 +112,7 @@ export function generateMap(size: number, seed: number, biome: Biome = 'green'):
   ) as Record<Place, Vec>;
   // Feature size stays proportionate on smaller maps.
   const f = 160 / size;
-  const wet = { green: 0.62, ash: 0.63, ice: 0.65, deep: 2 }[biome];
+  const wet = { green: 0.62, ash: 0.63, ice: 0.65, sea: 2, deep: 2 }[biome];
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -118,7 +121,9 @@ export function generateMap(size: number, seed: number, biome: Biome = 'green'):
       const water = fbm(x * 0.045 * f + 50, y * 0.045 * f, seed + 91);
       let t: TerrainType = Terrain.Ground;
       if (water > wet) t = Terrain.Water;
-      if (rock > 0.565 || edge < 2 || (edge < 5 && rock > 0.45)) t = Terrain.Rock;
+      // The sea has no walls: ships just cannot leave the field.
+      if (biome === 'sea') t = edge < 2 ? Terrain.Water : rock > 0.6 ? Terrain.Rock : t;
+      else if (rock > 0.565 || edge < 2 || (edge < 5 && rock > 0.45)) t = Terrain.Rock;
       map.terrain[map.index(x, y)] = t;
     }
   }
@@ -150,8 +155,7 @@ export function generateMap(size: number, seed: number, biome: Biome = 'green'):
   for (const [name, p] of Object.entries(places)) {
     clearDisc(p, (name === 'home' || name === 'enemy' ? 16 : name === 'centre' ? 13 : 10) * scale);
   }
-  clearDisc(places.home, 7 * scale, Terrain.Plate);
-  clearDisc(places.enemy, 7 * scale, Terrain.Plate);
+  if (biome !== 'sea') for (const p of [places.home, places.enemy]) clearDisc(p, 7 * scale, Terrain.Plate);
 
   const field = (c: Vec, r: number, richness: number): void => {
     for (let y = Math.floor(c.y - r); y <= c.y + r; y++) {

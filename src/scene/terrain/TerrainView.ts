@@ -34,6 +34,14 @@ const GROUND: Record<Biome, string> = {
     float shore = smoothstep(3.2, 0.2, vGround.y - water);
     heat = (vec3(3.2, 0.65, 0.09) * vein + vec3(1.0, 0.16, 0.02) * shore * shore) * (1.0 - plate);
     rough = 0.9;`,
+  sea: /* glsl */ `
+    float up = vGround.y - water;
+    vec3 sand = mix(vec3(0.42, 0.36, 0.25), vec3(0.55, 0.48, 0.35), n2.g) * mix(0.62, 1.0, smoothstep(0.1, 0.9, up));
+    vec3 grass = mix(vec3(0.075, 0.12, 0.035), vec3(0.16, 0.185, 0.06), smoothstep(0.35, 0.65, n1.r * 0.5 + n2.a * 0.5));
+    col = mix(sand, grass, smoothstep(2.1, 3.4, up + (n2.r - 0.5) * 2.4));
+    vec3 cliff = mix(vec3(0.15, 0.13, 0.11), vec3(0.34, 0.3, 0.25), strata);
+    col = mix(col, cliff, steep * smoothstep(1.2, 3.0, up));
+    rough = 0.95;`,
   deep: /* glsl */ `
     vec3 silt = mix(vec3(0.13, 0.15, 0.13), vec3(0.27, 0.27, 0.21), smoothstep(0.35, 0.65, n1.r));
     silt *= 0.95 + 0.1 * sin(at.y * 0.55 + at.x * 0.2 + n2.r * 9.0);
@@ -71,8 +79,12 @@ export class TerrainView {
     const material = this.groundMaterial();
     const n = CHUNK * DETAIL;
     const across = (field.n - 1) / n;
-    for (let cy = 0; cy < across; cy++) for (let cx = 0; cx < across; cx++) this.group.add(this.mesh(this.chunk(cx * n, cy * n, n), material));
-    this.group.add(this.mesh(this.surroundings(), material, false));
+    for (let cy = 0; cy < across; cy++) for (let cx = 0; cx < across; cx++) {
+      const chunk = this.chunk(cx * n, cy * n, n);
+      if (chunk) this.group.add(this.mesh(chunk, material));
+    }
+    // The open sea simply goes on.
+    if (biome !== 'sea') this.group.add(this.mesh(this.surroundings(), material, false));
     if (biome !== 'deep') this.group.add(this.liquid());
     else this.group.add(this.shafts());
   }
@@ -96,9 +108,11 @@ export class TerrainView {
     return mesh;
   }
 
-  private chunk(i0: number, j0: number, size: number): THREE.BufferGeometry {
+  /** One square of ground, or null where it is all far under opaque water. */
+  private chunk(i0: number, j0: number, size: number): THREE.BufferGeometry | null {
     const { field } = this;
-    const { n, heights, map } = field;
+    const { n, bed: heights, map } = field;
+    let hidden = this.biome === 'sea';
     const side = size + 1;
     const position = new Float32Array(side * side * 3);
     const normal = new Float32Array(side * side * 3);
@@ -109,12 +123,14 @@ export class TerrainView {
       for (let i = 0; i < side; i++, k += 3) {
         const gi = i0 + i;
         const gj = j0 + j;
+        if (h(gi, gj) > WATER_LEVEL - 1) hidden = false;
         position.set([field.toWorld(gi / DETAIL), h(gi, gj), field.toWorld(gj / DETAIL)], k);
         const v = new THREE.Vector3(h(gi - 1, gj) - h(gi + 1, gj), 2 * step, h(gi, gj - 1) - h(gi, gj + 1)).normalize();
         normal.set([v.x, v.y, v.z], k);
         mask.set([field.rock[gj * n + gi], this.nearWater(gi / DETAIL, gj / DETAIL), plate(map, gi / DETAIL, gj / DETAIL)], k);
       }
     }
+    if (hidden) return null;
     const index: number[] = [];
     for (let j = 0; j < size; j++) {
       for (let i = 0; i < size; i++) {
@@ -262,14 +278,28 @@ export class TerrainView {
     return mesh;
   }
 
+  /** Depth of the sea, for the colour of the shallows and the surf: 0 at the shore, 1 at ten metres. */
+  private soundings(): THREE.DataTexture {
+    const { bed, n } = this.field;
+    const data = new Uint8Array(n * n);
+    bed.forEach((h, i) => (data[i] = Math.max(0, Math.min(255, (WATER_LEVEL - h) * 25.5))));
+    const t = new THREE.DataTexture(data, n, n, THREE.RedFormat);
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
+    t.needsUpdate = true;
+    return t;
+  }
+
   private liquid(): THREE.Mesh {
-    const extent = (this.field.map.size + BEYOND) * TILE;
+    const sea = this.biome === 'sea';
+    const field = this.field.map.size * TILE;
+    const extent = sea ? 13000 : field + BEYOND * TILE;
     const g = new THREE.PlaneGeometry(extent, extent).rotateX(-Math.PI / 2);
-    const uniforms = { time: this.time, noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal } };
+    const uniforms = { time: this.time, noiseMap: { value: this.textures.noise }, bumpMapping: { value: this.textures.normal }, soundings: { value: sea ? this.soundings() : null }, field: { value: field } };
     const lava = this.biome === 'ash';
     const m = new THREE.MeshStandardMaterial({
-      color: { green: 0x0e3a40, ash: 0x140a08, ice: 0x5d8fae, deep: 0 }[this.biome],
-      roughness: { green: 0.09, ash: 0.8, ice: 0.16, deep: 1 }[this.biome], metalness: 0,
+      color: { green: 0x0e3a40, ash: 0x140a08, ice: 0x5d8fae, sea: 0x0b3a4a, deep: 0 }[this.biome],
+      roughness: { green: 0.09, ash: 0.8, ice: 0.16, sea: 0.16, deep: 1 }[this.biome], metalness: 0,
       transparent: this.biome === 'green', opacity: 0.86,
     });
     m.onBeforeCompile = (shader) => {
@@ -278,8 +308,12 @@ export class TerrainView {
         .replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D noiseMap, bumpMapping; uniform float time;')
-        .replace('#include <normal_fragment_maps>', this.biome === 'green' ? /* glsl */ `
+        .replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D noiseMap, bumpMapping, soundings; uniform float time, field;')
+        .replace('#include <normal_fragment_maps>', sea ? /* glsl */ `
+          vec2 r = texture2D(bumpMapping, vAt.xz / 97.0 + time * vec2(0.012, 0.007)).xy + texture2D(bumpMapping, vAt.xz / 41.0 - time * vec2(0.013, 0.02)).xy + texture2D(bumpMapping, vAt.xz / 13.0 + time * vec2(0.03, -0.05)).xy - 1.5;
+          // From far off the ripples blur into one sheet.
+          r *= 0.42 / (1.0 + length(vViewPosition) * 0.0016);
+          normal = normalize((viewMatrix * vec4(r.x, 1.0, r.y, 0.0)).xyz);` : this.biome === 'green' ? /* glsl */ `
           vec2 r = texture2D(bumpMapping, vAt.xz / 46.0 + time * vec2(0.011, 0.007)).xy + texture2D(bumpMapping, vAt.xz / 29.0 - time * vec2(0.009, 0.012)).xy - 1.0;
           normal = normalize((viewMatrix * vec4(r.x * 0.35, 1.0, r.y * 0.35, 0.0)).xyz);` : '')
         .replace('#include <emissivemap_fragment>', lava ? /* glsl */ `
@@ -288,7 +322,16 @@ export class TerrainView {
           float crust = texture2D(noiseMap, q + flow + time * vec2(0.0016, 0.0009)).b * 0.65 + texture2D(noiseMap, q * 3.1 - flow).b * 0.35;
           float molten = smoothstep(0.42, 0.78, crust);
           totalEmissiveRadiance += mix(vec3(0.28, 0.02, 0.003), vec3(3.6, 0.95, 0.14), molten * molten);` : '')
-        .replace('#include <map_fragment>', this.biome === 'ice' ? /* glsl */ `
+        .replace('#include <map_fragment>', sea ? /* glsl */ `
+          float depth = texture2D(soundings, vAt.xz / field + 0.5).r;
+          float broad = texture2D(noiseMap, vAt.xz / 510.0 + time * 0.0006).r, fine = texture2D(noiseMap, vAt.xz / 37.0 + time * vec2(0.007, 0.003)).g;
+          vec3 c = mix(vec3(0.09, 0.34, 0.33), vec3(0.012, 0.115, 0.15), smoothstep(0.03, 0.5, depth));
+          c = mix(c, vec3(0.006, 0.05, 0.085), smoothstep(0.35, 1.0, depth + (broad - 0.5) * 0.4));
+          // Surf rolls in towards the beach, and wind breaks a few crests further out.
+          float surf = smoothstep(0.3, 0.0, depth) * smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(depth * 55.0 + time * 1.3 + fine * 7.0)) * smoothstep(0.35, 0.6, fine + 0.12);
+          surf = max(surf, smoothstep(0.075, 0.02, depth + (fine - 0.5) * 0.06));
+          float crest = smoothstep(0.6, 0.85, texture2D(noiseMap, vAt.xz / vec2(31.0, 15.0) + time * vec2(0.004, 0.016)).a * 0.6 + broad * 0.4) * smoothstep(0.45, 0.7, fine) * 0.3;
+          diffuseColor.rgb = mix(c, vec3(0.72, 0.8, 0.8), clamp(surf * 0.8 + crest, 0.0, 0.9));` : this.biome === 'ice' ? /* glsl */ `
           float crack = smoothstep(0.62, 0.86, texture2D(noiseMap, vAt.xz / 90.0).b);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.84, 0.9), crack * 0.6 + 0.35 * texture2D(noiseMap, vAt.xz / 260.0).r);` : '');
     };

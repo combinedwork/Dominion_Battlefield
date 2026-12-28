@@ -3,7 +3,7 @@ import type { Owner } from '../../config/definitions';
 import type { Vec } from '../../core/vec';
 import type { Building, Entity, Unit } from '../entities';
 import type { World } from '../World';
-import { autoTarget, canHit, fire, nearestHostile } from './combat';
+import { autoTarget, fire, nearestHostile, weaponFor } from './combat';
 
 /** Aircraft each airfield has room for. */
 export const PADS = 4;
@@ -112,7 +112,7 @@ function findTarget(world: World, u: Unit): Entity | null {
   const { order } = u;
   if (order.type === 'attack') {
     const t = world.entities.get(order.targetId);
-    if (t && world.vision[u.owner].knows(t)) return canHit(u.def.weapon!, t) ? t : null;
+    if (t && world.vision[u.owner].knows(t)) return weaponFor(u, t) ? t : null;
     u.order = t ? { type: 'attackMove', x: t.x, y: t.y } : { type: 'idle' };
     return null;
   }

@@ -3,17 +3,18 @@ export type Owner = 'union' | 'ascendancy';
 export type UnitKind =
   | 'harvester' | 'rifles' | 'rockets' | 'medics' | 'scout' | 'tank' | 'artillery' | 'crawler'
   | 'jet' | 'bomber' | 'manta' | 'barracuda' | 'seawolf'
+  | 'barge' | 'cutter' | 'destroyer' | 'cruiser' | 'battleship' | 'skiff' | 'corsair' | 'bombard' | 'leviathan'
   | 'zealots' | 'slingers' | 'raider' | 'ravager' | 'mortar' | 'colossus' | 'wasp' | 'eel' | 'lurker' | 'kraken';
 export type BuildingKind =
-  | 'hq' | 'refinery' | 'barracks' | 'factory' | 'airfield' | 'turret' | 'flak' | 'relay' | 'hospital' | 'dock' | 'battery'
-  | 'stronghold' | 'foundry' | 'sentinel' | 'depot' | 'aerie' | 'spire' | 'grotto' | 'urchin';
+  | 'hq' | 'refinery' | 'barracks' | 'factory' | 'airfield' | 'turret' | 'flak' | 'relay' | 'hospital' | 'dock' | 'battery' | 'shipyard'
+  | 'stronghold' | 'foundry' | 'sentinel' | 'depot' | 'aerie' | 'spire' | 'grotto' | 'urchin' | 'slipway';
 
 export const PLAYER: Owner = 'union';
 export const ENEMY: Owner = 'ascendancy';
 
 export type Armour = 'soft' | 'light' | 'heavy' | 'air' | 'structure';
-/** `arc` rounds and bombs land where the target stood and burst; everything else follows its target. */
-export type WeaponStyle = 'rifle' | 'bolt' | 'shell' | 'arc' | 'lance' | 'missile' | 'bomb' | 'torpedo';
+/** `arc` rounds, bombs and depth charges land where the target stood and burst; everything else follows its target. */
+export type WeaponStyle = 'rifle' | 'bolt' | 'shell' | 'arc' | 'lance' | 'missile' | 'bomb' | 'torpedo' | 'depth';
 
 export interface WeaponDef {
   damage: number;
@@ -37,6 +38,7 @@ export const VERSUS: Record<WeaponStyle, Record<Armour, number>> = {
   missile: { soft: 0.5, light: 1.1, heavy: 1.15, air: 1.3, structure: 0.7 },
   bomb: { soft: 1.2, light: 1.1, heavy: 0.9, air: 0, structure: 1.4 },
   torpedo: { soft: 1, light: 1, heavy: 1, air: 0, structure: 1.1 },
+  depth: { soft: 1, light: 1, heavy: 1, air: 0, structure: 0 },
 };
 
 export interface UnitDef {
@@ -52,12 +54,16 @@ export interface UnitDef {
   radius: number;
   sight: number;
   weapon?: WeaponDef;
+  /** Used on whatever the main weapon cannot hit. */
+  second?: WeaponDef;
   /** Energy carried per trip; only harvesters have this. */
   capacity?: number;
   /** Flies over everything, and needs an airfield to rearm after this many rounds. */
   air?: boolean;
   ammo?: number;
-  /** Submarines glide this many metres above the sea floor. */
+  /** Sails on the surface. */
+  ship?: boolean;
+  /** Submarines glide this many metres above the sea floor. Only torpedoes and depth charges reach them. */
   hover?: number;
   /** Health given per second to the most badly hurt soldiers within range. */
   heals?: { rate: number; range: number };
@@ -75,12 +81,13 @@ export interface BuildingDef {
   h: number;
   sight: number;
   weapon?: WeaponDef;
+  second?: WeaponDef;
   requires?: BuildingKind;
   /** Harvesters can unload here. */
   dropoff?: boolean;
   produces?: UnitKind[];
-  /** Unit delivered free when construction completes. */
-  bonusUnit?: UnitKind;
+  /** Comes with a free harvester. */
+  bonus?: boolean;
   /** Aircraft land and rearm here. */
   pads?: boolean;
 }
@@ -152,6 +159,31 @@ export const UNITS: Record<UnitKind, UnitDef> = {
     cost: 1500, buildTime: 16, hp: 900, armour: 'heavy', speed: 2, turnRate: 1.4, radius: 0.8, sight: 10, hover: 11,
     weapon: { damage: 150, range: 13, cooldown: 4.2, projectileSpeed: 9, style: 'torpedo', splash: 1.6 },
   }),
+  barge: unit('barge', {
+    name: 'Harvest Barge', description: 'Gathers energy crystal from the shallows on its own. Unarmed.',
+    cost: 600, buildTime: 10, hp: 800, armour: 'heavy', speed: 3, turnRate: 2.6, radius: 0.7, sight: 8, capacity: 400, ship: true,
+  }),
+  cutter: unit('cutter', {
+    name: 'Petrel Patrol Boat', description: 'Fast boat that sees further than any other ship. Its guns can hit aircraft.',
+    cost: 350, buildTime: 6, hp: 320, armour: 'light', speed: 4.8, turnRate: 3.6, radius: 0.65, sight: 14, ship: true,
+    weapon: { damage: 14, range: 7, cooldown: 0.4, projectileSpeed: 28, style: 'bolt', aims: 'both' },
+  }),
+  destroyer: unit('destroyer', {
+    name: 'Halberd Destroyer', description: 'Hunts submarines with depth charges and fights ships with its guns.',
+    cost: 800, buildTime: 10, hp: 780, armour: 'heavy', speed: 3.3, turnRate: 2, radius: 1.2, sight: 12, ship: true,
+    weapon: { damage: 50, range: 8.5, cooldown: 1.4, projectileSpeed: 26, style: 'shell' },
+    second: { damage: 125, range: 6, cooldown: 1.6, projectileSpeed: 8, style: 'depth', splash: 2 },
+  }),
+  cruiser: unit('cruiser', {
+    name: 'Bastion Cruiser', description: 'Guided missiles for ships and aircraft alike. Cannot hit submarines.',
+    cost: 1200, buildTime: 13, hp: 1050, armour: 'heavy', speed: 2.6, turnRate: 1.5, radius: 1.45, sight: 12, ship: true,
+    weapon: { damage: 72, range: 11, cooldown: 1.5, projectileSpeed: 19, style: 'missile', aims: 'both' },
+  }),
+  battleship: unit('battleship', {
+    name: 'Sovereign Battleship', description: 'Three turrets that outrange everything afloat. Helpless against submarines, so give it an escort.',
+    cost: 2200, buildTime: 20, hp: 2600, armour: 'heavy', speed: 1.9, turnRate: 0.9, radius: 1.9, sight: 11, ship: true,
+    weapon: { damage: 165, range: 15, cooldown: 3.2, projectileSpeed: 14, style: 'arc', splash: 1.9 },
+  }),
   zealots: unit('zealots', {
     name: 'Ember Zealots', description: 'Ascendancy infantry.',
     cost: 0, buildTime: 0, hp: 150, armour: 'soft', speed: 2.4, turnRate: 9, radius: 0.42, sight: 9,
@@ -202,6 +234,28 @@ export const UNITS: Record<UnitKind, UnitDef> = {
     cost: 0, buildTime: 0, hp: 4800, armour: 'heavy', speed: 1.6, turnRate: 0.9, radius: 1.3, sight: 12, hover: 14,
     weapon: { damage: 165, range: 10, cooldown: 2.8, projectileSpeed: 10, style: 'torpedo', splash: 1.4 },
   }),
+  skiff: unit('skiff', {
+    name: 'Skiff', description: 'Fast Ascendancy gunboat.',
+    cost: 0, buildTime: 0, hp: 260, armour: 'light', speed: 4.5, turnRate: 3.6, radius: 0.55, sight: 11, ship: true,
+    weapon: { damage: 12, range: 6.5, cooldown: 0.45, projectileSpeed: 26, style: 'bolt', aims: 'both' },
+  }),
+  corsair: unit('corsair', {
+    name: 'Corsair', description: 'Ascendancy warship, once an ore carrier. Drops depth charges.',
+    cost: 0, buildTime: 0, hp: 680, armour: 'heavy', speed: 2.9, turnRate: 1.8, radius: 1.2, sight: 11, ship: true,
+    weapon: { damage: 42, range: 8, cooldown: 1.5, projectileSpeed: 24, style: 'shell' },
+    second: { damage: 95, range: 5.5, cooldown: 1.9, projectileSpeed: 8, style: 'depth', splash: 1.9 },
+  }),
+  bombard: unit('bombard', {
+    name: 'Bombard', description: 'Ascendancy barge with a mortar the size of a house.',
+    cost: 0, buildTime: 0, hp: 620, armour: 'heavy', speed: 2, turnRate: 1.3, radius: 1.25, sight: 11, ship: true,
+    weapon: { damage: 105, range: 12.5, cooldown: 4, projectileSpeed: 11, style: 'arc', splash: 1.7 },
+  }),
+  leviathan: unit('leviathan', {
+    name: 'Leviathan', description: 'A floating refinery with a mining lance at its bow.',
+    cost: 0, buildTime: 0, hp: 5600, armour: 'heavy', speed: 1.5, turnRate: 0.7, radius: 2.2, sight: 13, ship: true,
+    weapon: { damage: 200, range: 10.5, cooldown: 2.6, projectileSpeed: 70, style: 'lance', splash: 1 },
+    second: { damage: 110, range: 6, cooldown: 2, projectileSpeed: 8, style: 'depth', splash: 2 },
+  }),
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
@@ -211,7 +265,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   }),
   refinery: building('refinery', {
     name: 'Energy Refinery', description: 'Turns crystal into energy. Comes with a free Harvester.',
-    cost: 800, buildTime: 10, hp: 1500, w: 4, h: 3, sight: 8, dropoff: true, bonusUnit: 'harvester',
+    cost: 800, buildTime: 10, hp: 1500, w: 4, h: 3, sight: 8, dropoff: true, bonus: true,
   }),
   barracks: building('barracks', {
     name: 'Barracks', description: 'Trains soldiers.',
@@ -240,9 +294,13 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     cost: 1000, buildTime: 13, hp: 1900, w: 4, h: 4, sight: 10, produces: ['manta', 'barracuda', 'seawolf', 'harvester'],
   }),
   battery: building('battery', {
-    name: 'Torpedo Battery', description: 'Automated launcher that guards the sea floor.',
+    name: 'Torpedo Battery', description: 'Automated torpedo launcher. Hits ships and submarines.',
     cost: 500, buildTime: 7, hp: 900, w: 2, h: 2, sight: 11, requires: 'dock',
     weapon: { damage: 44, range: 9.5, cooldown: 1.1, projectileSpeed: 13, style: 'torpedo' },
+  }),
+  shipyard: building('shipyard', {
+    name: 'Shipyard', description: 'Builds warships, submarines and barges.',
+    cost: 1000, buildTime: 13, hp: 2100, w: 5, h: 4, sight: 11, produces: ['cutter', 'destroyer', 'cruiser', 'battleship', 'manta', 'barracuda', 'barge'],
   }),
   relay: building('relay', {
     name: 'Relay Station', description: 'Carries every signal between Cinder and the rest of the Reach.',
@@ -287,16 +345,33 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     cost: 0, buildTime: 0, hp: 750, w: 2, h: 2, sight: 11,
     weapon: { damage: 36, range: 9, cooldown: 1.2, projectileSpeed: 12, style: 'torpedo' },
   }),
+  slipway: building('slipway', {
+    name: 'Slipway', description: 'Launches Ascendancy ships.',
+    cost: 0, buildTime: 0, hp: 2000, w: 5, h: 4, sight: 11,
+  }),
 };
 
-interface Menu { buildings: BuildingKind[]; units: UnitKind[] }
-/** What can be built on dry land and on the sea floor. */
-export const LAND_MENU: Menu = {
-  buildings: ['refinery', 'barracks', 'factory', 'airfield', 'turret', 'flak'],
-  units: ['rifles', 'rockets', 'medics', 'scout', 'tank', 'artillery', 'jet', 'bomber', 'harvester'],
+interface Menu {
+  buildings: BuildingKind[];
+  units: UnitKind[];
+  /** What gathers energy here. */
+  worker: UnitKind;
+  /** Stands in for required structures that cannot be built here. */
+  yard: BuildingKind;
+}
+/** What can be built on dry land, on the open sea and on the sea floor. */
+export const MENUS: Record<'land' | 'sea' | 'deep', Menu> = {
+  land: {
+    buildings: ['refinery', 'barracks', 'factory', 'airfield', 'turret', 'flak'],
+    units: ['rifles', 'rockets', 'medics', 'scout', 'tank', 'artillery', 'jet', 'bomber', 'harvester'], worker: 'harvester', yard: 'factory',
+  },
+  sea: {
+    buildings: ['refinery', 'shipyard', 'airfield', 'turret', 'flak', 'battery'],
+    units: ['cutter', 'destroyer', 'cruiser', 'battleship', 'manta', 'barracuda', 'jet', 'bomber', 'barge'], worker: 'barge', yard: 'shipyard',
+  },
+  deep: { buildings: ['refinery', 'dock', 'battery'], units: ['manta', 'barracuda', 'seawolf', 'harvester'], worker: 'harvester', yard: 'dock' },
 };
-export const SEA_MENU: Menu = { buildings: ['refinery', 'dock', 'battery'], units: ['manta', 'barracuda', 'seawolf', 'harvester'] };
-export const menuFor = (biome: string): Menu => (biome === 'deep' ? SEA_MENU : LAND_MENU);
+export const menuFor = (biome: string): Menu => MENUS[biome === 'deep' || biome === 'sea' ? biome : 'land'];
 
 export const RULES = {
   mapSize: 160,

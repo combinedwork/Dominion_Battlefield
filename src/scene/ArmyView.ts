@@ -17,13 +17,17 @@ const WRECK_TIME = 26;
 /** Height aircraft fly at, and of the slab they park on, in metres. */
 const FLIGHT = 30;
 const PAD = 1.1;
+/** Buildings at sea stand on platforms this far above the water. */
+const PLATFORM = 2.8;
+/** Angle off the bow within which stern turrets cannot fire. */
+const ASTERN = 0.9;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const SOOT = new THREE.Color(0.1, 0.085, 0.08);
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Batch {
   design: Design;
-  meshes: { solid: THREE.InstancedMesh; glow: THREE.InstancedMesh; motion: Motion; pivot: THREE.Vector3 }[];
+  meshes: { solid: THREE.InstancedMesh; glow: THREE.InstancedMesh; motion: Motion; pivot: THREE.Vector3; aft?: boolean }[];
   capacity: number;
   used: number;
 }
@@ -38,6 +42,8 @@ interface Wreck {
   /** Metres it has to fall, and how fast it does. */
   drop: number;
   weight: number;
+  /** Turning speed on the way down. */
+  roll: number;
 }
 
 /** Draws every unit and building, instanced per kind and moving part. */
@@ -54,6 +60,9 @@ export class ArmyView {
   private gait = new Map<number, number>();
   private banks = new Map<number, number>();
   private clock = 0;
+  /** On the open sea, where the ground is water. */
+  private afloat = false;
+  private salvo = 0;
   private ghost: THREE.Mesh;
   private ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissiveIntensity: 0.35 });
 
@@ -73,12 +82,13 @@ export class ArmyView {
     this.world = world;
     this.field = field;
     this.wrecks = [];
+    this.afloat = world.mission.biome === 'sea';
     this.gait.clear();
     this.banks.clear();
     world.events.on('destroyed', ({ entity: e }) => {
       if ((e.type === 'unit' && e.def.armour === 'soft') || !this.client.watches(e.x, e.y)) return;
       this.wrecks.push({ kind: e.kind, frame: this.frame(e, 1, new THREE.Matrix4()), aim: e.aim, heading: e.type === 'unit' ? e.heading : 0, age: 0, life: e.type === 'unit' ? WRECK_TIME : 9,
-        drop: this.lift(e, 1), weight: e.type === 'unit' && e.def.hover ? 1.2 : 14 });
+        ...this.fall(e) });
     });
   }
 
@@ -105,7 +115,7 @@ export class ArmyView {
       frame.copy(w.frame);
       const falling = Math.min(w.drop, w.weight * w.age * w.age);
       // Rolls over on the way down and stays as it landed.
-      if (w.drop) frame.multiply(new THREE.Matrix4().makeRotationZ(Math.min(w.age, Math.sqrt(w.drop / w.weight)) * (w.weight > 5 ? 2.2 : 0.3)));
+      if (w.drop) frame.multiply(new THREE.Matrix4().makeRotationZ(Math.min(w.age, Math.sqrt(w.drop / w.weight)) * w.roll));
       frame.elements[13] -= sink + falling;
       this.put(w.kind, frame, w.aim, w.heading, 0, 1);
       return w.age < w.life;
@@ -119,10 +129,21 @@ export class ArmyView {
     }
   }
 
-  /** Where shots leave an entity's gun. */
+  /** How a wreck goes down: aircraft crash, submarines settle, and ships roll over and sink. */
+  private fall(e: Entity): { drop: number; weight: number; roll: number } {
+    if (e.type === 'building') return { drop: 0, weight: 1, roll: 0 };
+    const under = this.afloat ? this.designs[e.kind].height + 5 : 0;
+    if (e.def.air) return { drop: this.lift(e, 1) + under, weight: 14, roll: 2.2 };
+    if (this.afloat) return { drop: under, weight: 0.3, roll: e.id % 2 ? 0.11 : -0.11 };
+    return { drop: this.lift(e, 1), weight: 1.2, roll: 0.3 };
+  }
+
+  /** Where shots leave an entity's gun. Ships fire their turrets in turn. */
   muzzle(e: Entity, out = new THREE.Vector3()): THREE.Vector3 {
     const { parts, muzzle } = this.designs[e.kind];
-    const turret = parts.find((p) => p.motion === 'turret');
+    const ahead = e.type === 'unit' && Math.abs(angleDelta(e.heading, e.aim)) < ASTERN;
+    const turrets = parts.filter((p) => p.motion === 'turret' && !(ahead && p.aft));
+    const turret = turrets.length ? turrets[this.salvo++ % turrets.length] : undefined;
     const frame = this.frame(e, 1, new THREE.Matrix4());
     const heading = e.type === 'unit' ? e.heading : 0;
     out.copy(muzzle).applyAxisAngle(UP, heading - e.aim + (e.type === 'unit' ? 0 : Math.PI / 2));
@@ -130,10 +151,13 @@ export class ArmyView {
     return out.applyMatrix4(frame);
   }
 
-  /** How far above the ground something is: aircraft climb, submarines hover with a slow heave. */
+  /** How far above the ground or the water something is: aircraft climb, submarines hover, or lie awash at sea. */
   private lift(e: Entity, alpha: number): number {
-    if (e.type === 'building') return 0;
-    if (e.def.air) return PAD + lerp(e.prevAlt, e.alt, alpha) ** 1.5 * FLIGHT;
+    const platform = this.afloat ? PLATFORM : 0;
+    if (e.type === 'building') return platform;
+    if (e.def.air) return PAD + platform + lerp(e.prevAlt, e.alt, alpha) ** 1.5 * FLIGHT;
+    if (e.def.ship) return Math.sin(this.clock * 1.1 + e.id) * 0.22;
+    if (this.afloat) return this.designs[e.kind].height * -0.4 + Math.sin(this.clock * 0.7 + e.id) * 0.3;
     return e.def.hover ? e.def.hover + Math.sin(this.clock * 0.7 + e.id) * 0.5 : 0;
   }
 
@@ -148,7 +172,7 @@ export class ArmyView {
     this.ghost.visible = !!kind;
     if (!kind) return;
     this.ghost.geometry = this.designs[kind].parts[0].model.solid;
-    this.ghost.position.set(this.field.toWorld(x), this.field.at(x, y) + 0.4, this.field.toWorld(y));
+    this.ghost.position.set(this.field.toWorld(x), this.field.at(x, y) + 0.4 + (this.afloat ? PLATFORM : 0), this.field.toWorld(y));
     this.ghostMaterial.color.set(ok ? 0x9fe0ff : 0xff6a4a);
     this.ghostMaterial.emissive.set(ok ? 0x2a86b8 : 0xb02a10);
   }
@@ -166,13 +190,16 @@ export class ArmyView {
     const y = field.toTile(at.z);
     const fwd = new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading));
     const up = new THREE.Vector3(0, 1, 0);
-    if (e.def.air || e.def.hover) {
+    if (e.def.air || e.def.hover || e.def.ship) {
       // Lean into turns, eased so that small corrections do not make it twitch.
       const turn = angleDelta(e.prevHeading, e.heading) * (e.def.air ? 11 : 4);
+      const swell = e.def.ship ? 0.045 / (0.5 + e.def.radius) : 0;
       const bank = (this.banks.get(e.id) ?? 0) * 0.93 + Math.max(-0.95, Math.min(0.95, turn)) * 0.07;
       this.banks.set(e.id, bank);
-      up.set(-Math.sin(heading) * bank, 1, Math.cos(heading) * bank).normalize();
-      fwd.y = e.def.air ? (e.alt - e.prevAlt) * 9 : 0;
+      // Ships heel outwards and roll with the swell.
+      const tilt = (e.def.ship ? -0.35 * bank : bank) + swell * Math.sin(this.clock * 0.9 + e.id * 1.7);
+      up.set(-Math.sin(heading) * tilt, 1, Math.cos(heading) * tilt).normalize();
+      fwd.y = e.def.air ? (e.alt - e.prevAlt) * 9 : swell * Math.sin(this.clock * 1.3 + e.id);
     } else if (e.def.armour !== 'soft' && e.kind !== 'colossus') {
       const r = e.def.radius;
       up.set(field.at(x - r, y) - field.at(x + r, y), r * 16, field.at(x, y - r) - field.at(x, y + r)).normalize();
@@ -192,7 +219,12 @@ export class ArmyView {
     const swing = Math.sin(stride);
     for (const part of b.meshes) {
       local.makeTranslation(part.pivot);
-      if (part.motion === 'turret') local.multiply(m.makeRotationY(heading - aim + (kind in BUILDINGS ? Math.PI / 2 : 0)));
+      if (part.motion === 'turret') {
+        const turn = angleDelta(aim, heading);
+        // Stern turrets look back until there is something for them to aim at.
+        const rest = part.aft ? Math.PI * (1 - THREE.MathUtils.smoothstep(Math.abs(turn), ASTERN * 0.4, ASTERN)) * (turn < 0 ? -1 : 1) : 0;
+        local.multiply(m.makeRotationY(turn + rest + (kind in BUILDINGS ? Math.PI / 2 : 0)));
+      }
       else if (part.motion === 'strideA' || part.motion === 'strideB') local.elements[13] += Math.max(0, part.motion === 'strideA' ? swing : -swing) * 0.32;
       else if (part.motion === 'legA' || part.motion === 'legB') {
         const s = part.motion === 'legA' ? swing : -swing;
@@ -237,7 +269,7 @@ export class ArmyView {
         solid.instanceColor!.array.set(old[i].solid.instanceColor!.array);
         glow.instanceMatrix.array.set(old[i].glow.instanceMatrix.array);
       }
-      return { solid, glow, motion: p.motion, pivot: p.pivot };
+      return { solid, glow, motion: p.motion, pivot: p.pivot, aft: p.aft };
     });
     for (const m of old) {
       this.group.remove(m.solid, m.glow);

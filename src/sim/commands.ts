@@ -5,10 +5,10 @@
 import { BUILDINGS, menuFor, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { BuildingKind, UnitKind } from '../config/definitions';
 import type { Vec } from '../core/vec';
-import { distanceTo } from './entities';
+import { distanceTo, roomFor } from './entities';
 import type { Building, Unit } from './entities';
 import type { World } from './World';
-import { canHit } from './systems/combat';
+import { weaponFor } from './systems/combat';
 import { PADS } from './systems/flight';
 
 const ownUnits = (world: World, ids: Iterable<number>): Unit[] => {
@@ -32,7 +32,7 @@ function sendGroup(world: World, all: Unit[], target: Vec, type: 'move' | 'attac
   const { map } = world;
   const moving = new Set(units);
   const exact = units.length === 1 && map.passable(Math.floor(target.x), Math.floor(target.y));
-  const slots = exact ? [target] : world.openGround(target, units.length, moving);
+  const slots = exact ? [target] : world.openGround(target, units.length, moving, roomFor(units));
   const waiting = [...units];
   for (const slot of slots) {
     let best = 0;
@@ -62,7 +62,7 @@ export const commands = {
     const target = world.entities.get(targetId);
     if (!target || target.owner === PLAYER || !world.vision[PLAYER].knows(target)) return;
     for (const u of ownUnits(world, ids)) {
-      if (!u.def.weapon || !canHit(u.def.weapon, target)) continue;
+      if (!u.def.weapon || !weaponFor(u, target)) continue;
       u.order = { type: 'attack', targetId };
       u.chaseTimer = 0;
       u.repaths = 0;
@@ -94,7 +94,9 @@ export const commands = {
   /** Why a structure cannot be ordered right now, or null if it can. */
   buildBlocker(world: World, kind: BuildingKind): string | null {
     const def = BUILDINGS[kind];
-    if (def.requires && !world.hasBuilding(PLAYER, def.requires)) return `Needs ${BUILDINGS[def.requires].name.split(' ').pop()}`;
+    const menu = menuFor(world.mission.biome);
+    const needs = def.requires && (menu.buildings.includes(def.requires) ? def.requires : menu.yard);
+    if (needs && !world.hasBuilding(PLAYER, needs)) return `Needs ${BUILDINGS[needs].name.split(' ').pop()}`;
     if (world.energy < def.cost) return 'Not enough energy';
     return null;
   },

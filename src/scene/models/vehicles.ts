@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { UnitKind } from '../../config/definitions';
 import * as craft from './craft';
+import { createShips } from './ships';
 import { ModelBuilder } from './ModelBuilder';
 import type { Model, Section } from './ModelBuilder';
 
@@ -12,6 +13,8 @@ export interface Part {
   motion: Motion;
   /** Point it turns about, in metres; +z is forward. */
   pivot: THREE.Vector3;
+  /** A turret at the stern, which faces backwards while at rest or when the bridge is in its way. */
+  aft?: boolean;
 }
 
 export interface Design {
@@ -303,6 +306,7 @@ export const createVehicles = (): Record<UnitKind, Design> => ({
   tank: tank(), scout: scout(), artillery: artillery(UNION, 5), harvester: harvester(), crawler: crawler(), rifles: squad(UNION, 21),
   raider: raider(), ravager: ravager(), mortar: artillery(ASCENDANCY, 7), colossus: colossus(), zealots: squad(ASCENDANCY, 23),
   rockets: squad(UNION, 25, 'launcher'), medics: squad(UNION, 27, 'medic'), slingers: squad(ASCENDANCY, 29, 'launcher'),
+  ...createShips(),
   jet: craft.jet(), bomber: craft.bomber(), wasp: craft.wasp(),
   manta: craft.manta(), barracuda: craft.barracuda(), seawolf: craft.seawolf(), eel: craft.eel(), lurker: craft.lurker(), kraken: craft.kraken(),
 });

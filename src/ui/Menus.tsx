@@ -20,7 +20,8 @@ export function Title({ client }: { client: GameClient }) {
           {finished ? 'Replay the campaign' : at === 0 ? 'Begin the campaign' : `Continue: ${CAMPAIGN[at].title}`}
         </button>
         <button className="action" onClick={() => client.skirmish()}>Open battle</button>
-        <button className="action" onClick={() => client.skirmish('sea')}>Underwater battle</button>
+        <button className="action" onClick={() => client.skirmish('sea')}>Sea battle</button>
+        <button className="action" onClick={() => client.skirmish('deep')}>Underwater battle</button>
         <Sound client={client} className="action" />
       </nav>
     </main>
