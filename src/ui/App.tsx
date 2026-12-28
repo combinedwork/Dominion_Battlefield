@@ -8,6 +8,7 @@ import { commands } from '../sim/commands';
 import type { Building, Entity, Unit } from '../sim/entities';
 import { CAMPAIGN } from '../story/campaign';
 import { Campaign, Title } from './Menus';
+import { DifficultyPicker } from './DifficultyPicker';
 import { MiniMap } from './MiniMap';
 import { Sound } from './Sound';
 
@@ -22,6 +23,7 @@ export function App({ client }: { client: GameClient }) {
       <aside className="brief">
         <header>
           <h1>{client.world.mission.title}</h1>
+          <span>{client.world.level.name}</span>
           {client.paused && <em>Paused</em>}
         </header>
         <Objectives client={client} />
@@ -102,7 +104,9 @@ function Outcome({ client }: { client: GameClient }) {
     <section className={`panel outcome ${world.status}`} role="status">
       <h2>{won ? 'Victory' : 'Defeat'}</h2>
       <p>{won ? mission.victory : world.runner.failure}</p>
-      <p className="tally">{clock(world.time)} in the field</p>
+      <p className="tally">{clock(world.time)} in the field on {world.level.name}</p>
+      <h3>Difficulty of the next battle</h3>
+      <DifficultyPicker client={client} />
       <div className="choices">
         {won && index >= 0 && next && <button className="call" onClick={() => client.brief(next)}>Next: {next.title}</button>}
         {won && index >= 0 && !next && <button className="call" onClick={() => client.leave()}>End of the Cinder War</button>}

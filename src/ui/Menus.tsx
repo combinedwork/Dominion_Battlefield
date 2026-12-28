@@ -1,4 +1,6 @@
 import type { GameClient } from '../app/GameClient';
+import { DIFFICULTY } from '../config/difficulty';
+import { DifficultyPicker } from './DifficultyPicker';
 import { Sound } from './Sound';
 import { CAMPAIGN } from '../story/campaign';
 
@@ -15,6 +17,7 @@ export function Title({ client }: { client: GameClient }) {
     <main className="menu front">
       <h1>Project Dominion</h1>
       <p>The relay at Cinder has gone quiet, and somebody is coming home.</p>
+      <DifficultyPicker client={client} />
       <nav>
         <button className="call" onClick={() => client.brief(CAMPAIGN[at])}>
           {finished ? 'Replay the campaign' : at === 0 ? 'Begin the campaign' : `Continue: ${CAMPAIGN[at].title}`}
@@ -42,7 +45,7 @@ export function Campaign({ client }: { client: GameClient }) {
                 <i>{i + 1}</i>
                 <span>
                   {client.unlocked(i) ? m.title : 'Locked'}
-                  <small>{m.world}{client.done.has(m.id) && ', complete'}</small>
+                  <small>{m.world}{client.done.has(m.id) && `, won on ${DIFFICULTY[client.done.get(m.id)!].name}`}</small>
                 </span>
               </button>
             </li>
@@ -60,6 +63,8 @@ export function Campaign({ client }: { client: GameClient }) {
           {mission.stages.map((s) => <li key={s.text}>{s.text}</li>)}
           {mission.protect?.map((name) => <li key={name}>Protect {name.replace(/^The /, 'the ')}</li>)}
         </ul>
+        <h3>Difficulty</h3>
+        <DifficultyPicker client={client} />
         <button className="call" onClick={() => client.begin()}>Launch mission</button>
       </article>
     </main>

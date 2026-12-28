@@ -32,11 +32,13 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); margin-left: 6px; }
 .outcome.defeat h2 { color: var(--hostile); }
 .outcome p { font-size: 16px; line-height: 1.5; text-wrap: pretty; }
 .outcome .tally { font-size: 14px; color: var(--dim); }
+.outcome h3 { font-size: 14px; font-weight: 600; margin: 8px 0 -8px; }
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
 
 .brief { position: absolute; top: 18px; left: 20px; width: 300px; display: grid; gap: 10px; }
 .brief header { display: flex; align-items: baseline; gap: 12px; text-shadow: 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 10px rgba(0, 0, 0, 0.8); }
 .brief h1 { font-size: 21px; font-weight: 600; line-height: 1.15; }
+.brief header span { color: var(--dim); font-size: 14px; }
 .brief em { font-style: normal; color: var(--orange); font-weight: 600; }
 .tally { color: var(--dim); font-size: 13px; }
 .objectives .tally { margin-top: 7px; }
@@ -61,6 +63,15 @@ kbd { font: inherit; font-size: 12px; color: var(--dim); margin-left: 6px; }
 .front nav { display: grid; gap: 10px; margin-top: 14px; }
 .menu.campaign { display: flex; gap: 14px; align-items: flex-start; padding: 28px; overflow-y: auto; }
 .missions { flex: 0 0 264px; padding: 16px 0 8px; }
+.difficulty { display: grid; gap: 7px; justify-items: start; }
+.difficulty .levels-row { display: flex; border: 1px solid var(--edge); border-radius: 3px; background: rgba(5, 7, 11, 0.55); }
+.difficulty button { padding: 8px 15px; }
+.difficulty button + button { border-left: 1px solid var(--edge); }
+.difficulty button:hover { background: var(--hover); }
+.difficulty button[aria-pressed='true'] { background: rgba(108, 208, 255, 0.24); font-weight: 600; box-shadow: inset 0 -2px var(--plasma); }
+.difficulty small { font-size: 14px; color: #b9c4cf; }
+.front .difficulty { margin-top: 10px; }
+.outcome .difficulty { justify-items: center; margin-top: 6px; }
 .missions h2 { font-size: 18px; font-weight: 600; padding: 0 16px 10px; }
 .missions ol { list-style: none; padding: 0; }
 .missions button { width: 100%; padding: 8px 16px; }

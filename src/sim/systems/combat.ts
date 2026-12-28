@@ -172,7 +172,7 @@ export function fire(world: World, e: Entity, weapon: WeaponDef, target: Entity)
   const y = e.y + Math.sin(want) * 0.55;
   const projectile = world.addProjectile({
     x, y, fromX: x, fromY: y, prevX: x, prevY: y, tx: target.x, ty: target.y, targetId: target.id, sourceId: e.id,
-    owner: e.owner, damage: weapon.damage, speed: weapon.projectileSpeed, style: weapon.style, splash: weapon.splash ?? 0,
+    owner: e.owner, damage: weapon.damage * (e.owner === PLAYER ? 1 : world.level.damage), speed: weapon.projectileSpeed, style: weapon.style, splash: weapon.splash ?? 0,
     high: airborne(target),
   });
   world.events.emit('shot', { projectile, source: e });

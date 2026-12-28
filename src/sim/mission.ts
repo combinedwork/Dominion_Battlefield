@@ -80,6 +80,9 @@ export interface Mission {
 /** With this few enemies left, the last ones are pointed out so nobody has to search the whole field for them. */
 const STRAGGLERS = 6;
 
+/** The same troops in other numbers. No kind drops out, and a single one of its kind stays single for any small change. */
+const scaled = (units: Troops, by: number): Troops => units.map(([kind, count]) => [kind, Math.max(1, Math.round(count * by))]);
+
 /** Runs a mission: sets the field, sends raids and radio, and judges the objectives. */
 export class MissionRunner {
   stage = 0;
@@ -107,9 +110,10 @@ export class MissionRunner {
       world.addBuilding(b.kind, b.owner, spot.x, spot.y).name = b.name ?? '';
     }
     for (const f of mission.forces) {
+      const units = f.owner === ENEMY ? scaled(f.units, world.level.forces) : f.units;
       const p = world.places[f.at];
       const at = { x: p.x + (f.dx ?? 0), y: p.y + (f.dy ?? 0) };
-      for (const u of this.deploy(f.owner, at, f.units, f.name)) {
+      for (const u of this.deploy(f.owner, at, units, f.name)) {
         if (u.def.capacity) world.startHarvesting(u);
         else if (f.owner === ENEMY && !u.def.air) u.order = { type: 'guard', x: u.x, y: u.y };
       }
@@ -215,12 +219,12 @@ export class MissionRunner {
     }
     if (world.time < state.next) return;
     const n = state.count++;
-    state.next = r.every ? world.time + r.every : Infinity;
+    state.next = r.every ? world.time + r.every * world.level.pause : Infinity;
     const base = r.lands ? null : this.source(r);
     if (!base && !r.lands) return;
     // A field already full of raiders needs no more of them.
     if (r.every && world.units(ENEMY).length > 170) return;
-    const units: Troops = r.units.map(([kind, count]) => [kind, Math.round(count * (1 + n * (r.grow ?? 0)))]);
+    const units = scaled(r.units, (1 + n * (r.grow ?? 0)) * world.level.raids);
     const from = base ?? world.places[r.from];
     const group = this.deploy(ENEMY, from, units, r.name);
     const target = r.to ? world.places[r.to] : world.nearestOf(from, PLAYER);

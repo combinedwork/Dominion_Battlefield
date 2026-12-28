@@ -53,7 +53,7 @@ export class Supply {
   constructor(private world: World) {
     const { mission } = world;
     const armed = mission.forces.filter((f) => f.owner === PLAYER).flatMap((f) => f.units).reduce((n, [kind, count]) => n + (UNITS[kind].weapon ? count : 0), 0);
-    this.ammo = RULES.startingAmmo + armed * RULES.ammoPerUnit;
+    this.ammo = Math.round((RULES.startingAmmo + armed * RULES.ammoPerUnit) * world.level.supplies);
     if (mission.extras === false) return;
     world.events.on('destroyed', ({ entity }) => entity.owner === ENEMY && this.reward(entity));
     for (const name of CACHES) {

@@ -1,5 +1,7 @@
 import { BUILDINGS, PLAYER, RULES } from '../config/definitions';
 import type { BuildingKind, UnitKind } from '../config/definitions';
+import { harder } from '../config/difficulty';
+import type { Difficulty } from '../config/difficulty';
 import { Emitter } from '../core/Emitter';
 import type { Vec } from '../core/vec';
 import { commands } from '../sim/commands';
@@ -7,7 +9,7 @@ import type { Building, Entity, Unit } from '../sim/entities';
 import type { Mission } from '../sim/mission';
 import { World } from '../sim/World';
 import { CAMPAIGN, DEEP_SKIRMISH, SEA_SKIRMISH, SKIRMISH } from '../story/campaign';
-import { loadProgress, saveProgress } from './progress';
+import { loadDifficulty, loadProgress, saveDifficulty, saveProgress } from './progress';
 import { loadSound, saveSound } from './soundSettings';
 import type { SoundSettings } from './soundSettings';
 
@@ -51,8 +53,10 @@ export class GameClient {
   readonly icons: Partial<Record<BuildingKind | UnitKind, string>> = {};
   screen: Screen = 'title';
   mode: PointerMode = { type: 'normal' };
-  /** Completed missions. */
+  /** Completed missions, with the hardest level each was won on. */
   readonly done = loadProgress();
+  /** For the next battle; the one under way keeps the level it began with. */
+  difficulty = loadDifficulty();
   sound = loadSound();
   radio: RadioMessage[] = [];
   /** Where the base was last hit, for the map and the space bar. */
@@ -117,6 +121,14 @@ export class GameClient {
   begin(): void {
     this.screen = 'play';
     this.changed();
+  }
+
+  setDifficulty(level: Difficulty): void {
+    this.difficulty = level;
+    saveDifficulty(level);
+    // The field behind a briefing is already set up, so set it up anew.
+    if (this.screen === 'campaign') this.brief(this.world.mission);
+    else this.changed();
   }
 
   retry(): void {
@@ -319,7 +331,8 @@ export class GameClient {
   }
 
   private open(mission: Mission): World {
-    const world = new World(mission);
+    // The battle behind the title is only a show.
+    const world = new World(mission, RULES.mapSize, this.screen === 'title' ? 'normal' : this.difficulty);
     this.selection.clear();
     this.groups.clear();
     this.radio = [];
@@ -331,7 +344,8 @@ export class GameClient {
       if (this.screen !== 'play') return;
       this.mode = { type: 'normal' };
       if (victory && CAMPAIGN.includes(mission)) {
-        this.done.add(mission.id);
+        const best = this.done.get(mission.id);
+        if (!best || harder(world.difficulty, best)) this.done.set(mission.id, world.difficulty);
         saveProgress(this.done);
       }
       this.changed();

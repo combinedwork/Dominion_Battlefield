@@ -1,5 +1,6 @@
 import { ENEMY, menuFor, PLAYER, RULES } from '../src/config/definitions';
 import type { BuildingKind } from '../src/config/definitions';
+import type { Difficulty } from '../src/config/difficulty';
 import type { Vec } from '../src/core/vec';
 import { commands } from '../src/sim/commands';
 import type { Mission } from '../src/sim/mission';
@@ -43,8 +44,8 @@ export function placeAnywhere(world: World, kind: BuildingKind): Building | null
 }
 
 /** Plays a mission like a competent person, knowing only what its units have seen: builds an economy, masses an army, then goes for the objective. */
-export function play(mission: Mission, seconds = 1500): World {
-  const world = new World(mission);
+export function play(mission: Mission, seconds = 1500, difficulty: Difficulty = 'normal'): World {
+  const world = new World(mission, RULES.mapSize, difficulty);
   let attacking = false;
   for (let i = 0; i < seconds * RULES.tickRate && world.status === 'playing'; i++) {
     if (i % 60 === 0) {

@@ -53,6 +53,13 @@ Open http://localhost:5173 in Chrome, Safari or Edge.
 | Build panel: click, Shift-click, right-click | Queue one, queue five, cancel one |
 | `P`, `H`, `M`, `Esc` | Pause, hide the HUD, mute, cancel or clear selection |
 
+## Difficulty
+
+Easy, Normal, Hard and Brutal, chosen on the main menu, in a briefing or after a battle. The level sets how many enemies
+hold the field, how big and frequent their raids are, how hard they hit, and your starting credits and ammunition.
+Enemies never get extra health. The mission list shows the hardest level you have won each mission on. The numbers are
+in `src/config/difficulty.ts`.
+
 ## Money and ammunition
 
 - **Harvesting pays.** Each full load of crystal brings in $400, shown as it is unloaded. The panel on the right shows

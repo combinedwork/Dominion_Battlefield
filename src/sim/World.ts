@@ -1,5 +1,7 @@
 import { BUILDINGS, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { BuildingKind, Owner, UnitKind, WeaponStyle } from '../config/definitions';
+import { levelFor } from '../config/difficulty';
+import type { Difficulty, Level } from '../config/difficulty';
 import { Emitter } from '../core/Emitter';
 import type { Vec } from '../core/vec';
 import { roomFor } from './entities';
@@ -56,14 +58,16 @@ export class World {
   time = 0;
   tick = 0;
   status: GameStatus = 'playing';
+  readonly level: Level;
   private nextId = 1;
 
-  constructor(readonly mission: Mission, size = RULES.mapSize) {
+  constructor(readonly mission: Mission, size = RULES.mapSize, readonly difficulty: Difficulty = 'normal') {
+    this.level = levelFor(difficulty, mission.buildings.some((b) => b.owner === PLAYER && BUILDINGS[b.kind].dropoff));
     const layout = generateMap(size, mission.seed, mission.biome);
     this.map = layout.map;
     this.places = layout.places;
     this.paths = new Pathfinder(this.map);
-    this.money = mission.money;
+    this.money = Math.round(mission.money * this.level.supplies);
     this.runner = new MissionRunner(this, mission);
     this.runner.setup();
     this.supply = new Supply(this);
