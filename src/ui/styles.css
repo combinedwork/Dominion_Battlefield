@@ -119,6 +119,13 @@ i.h { --tone: #a9d38c; --share: var(--hull, 1); }
 .views button { padding: 8px 12px; border-right: 1px solid var(--edge); white-space: nowrap; }
 .views label { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; color: var(--dim); }
 .views select { background: #10151c; border: 0; padding: 7px 4px; color: var(--ink); }
+.sound { position: relative; }
+.levels { position: absolute; bottom: calc(100% + 8px); right: 0; width: 240px; padding: 14px; display: grid; gap: 12px; }
+.levels label, .views .levels label { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 8px; padding: 0; color: var(--ink); }
+.levels input { width: 100%; accent-color: var(--plasma); }
+.levels .action, .views .levels .action { justify-self: start; border: 1px solid var(--edge); }
+.front .sound { justify-self: start; }
+.front .levels { bottom: auto; right: auto; top: 0; left: calc(100% + 10px); }
 .hint { color: #b9c3cd; font-size: 13px; max-width: 90ch; text-align: right; text-shadow: 0 1px 6px #000; }
 
 .labels { position: absolute; inset: 0; overflow: hidden; }

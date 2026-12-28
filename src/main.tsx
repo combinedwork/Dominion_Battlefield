@@ -2,6 +2,8 @@ import '@fontsource/chakra-petch/400.css';
 import '@fontsource/chakra-petch/600.css';
 import './ui/styles.css';
 import { createRoot } from 'react-dom/client';
+import { AudioDirector } from './audio/AudioDirector';
+import { createBuffers } from './audio/mixer';
 import { GameClient } from './app/GameClient';
 import { CameraDirector } from './app/CameraDirector';
 import { InputController } from './input/InputController';
@@ -19,6 +21,9 @@ async function boot(): Promise<void> {
       label.textContent = text;
       bar.style.transform = `scaleX(${fraction})`;
     });
+    label.textContent = 'Tuning radios';
+    await new Promise((r) => setTimeout(r));
+    const audio = new AudioDirector(client, view.rig.camera, createBuffers());
     const director = new CameraDirector(client, view.rig);
     const input = new InputController(client, view);
     createRoot(document.getElementById('hud')!).render(<App client={client} />);
@@ -37,12 +42,13 @@ async function boot(): Promise<void> {
       input.update(dt);
       client.update(dt);
       view.frame(dt);
+      audio.update(dt, view.rig.distance);
     };
     director.intro();
     requestAnimationFrame(loop);
     loading.classList.add('done');
     setTimeout(() => loading.remove(), 1200);
-    if (import.meta.env.DEV) Object.assign(window, { dominion: { client, view } });
+    if (import.meta.env.DEV) Object.assign(window, { dominion: { client, view, audio } });
   } catch (error) {
     console.error(error);
     loading.classList.add('failed');

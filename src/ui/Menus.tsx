@@ -1,5 +1,6 @@
 import type { GameClient } from '../app/GameClient';
 import { SYSTEM_NAME, THEATRES } from '../fleet/system';
+import { Sound } from './Sound';
 import { CAMPAIGN } from '../story/campaign';
 
 /** Where the campaign picks up: the first mission not yet won, or the last one. */
@@ -20,6 +21,7 @@ export function Title({ client }: { client: GameClient }) {
           {finished ? 'Replay the campaign' : at === 0 ? 'Begin the campaign' : `Continue: ${CAMPAIGN[at].title}`}
         </button>
         <button className="action" onClick={() => client.skirmish()}>System war, all fleets</button>
+        <Sound client={client} className="action" />
       </nav>
     </main>
   );

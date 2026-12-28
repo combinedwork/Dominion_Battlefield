@@ -5,6 +5,7 @@ import { isActive } from '../fleet/entities';
 import { SKIRMISH } from '../fleet/scenario';
 import { timeLeft } from '../fleet/mission';
 import { CAMPAIGN } from '../story/campaign';
+import { Sound } from './Sound';
 import { Campaign, Title } from './Menus';
 import { FLEET_NAMES } from '../fleet/FleetSim';
 import type { FleetEntity, ShipEntity } from '../fleet/FleetSim';
@@ -59,7 +60,8 @@ function Labels({ client }: { client: GameClient }) {
         const active = client.selection.has(id) || client.hovered === id;
         // Each kind has a zoom range where its name helps; anything selected or hovered always shows.
         const capital = e.kind === 'ship' && e.radius > 40;
-        const named = active || (e.kind === 'planet' ? cameraDistance > 2500 && s.size < 260
+        // A whole fleet's names would only cover each other.
+        const named = client.hovered === id || (active && client.selection.size <= 5) || (e.kind === 'planet' ? cameraDistance > 2500 && s.size < 260
           : e.kind === 'station' ? cameraDistance > 500 && cameraDistance < 7000
           : capital && cameraDistance > 700 && cameraDistance < (fighting ? 1300 : 2600));
         const far = e.kind === 'ship' && !named && s.size < 14 && (capital || cameraDistance < 9000);
@@ -353,6 +355,7 @@ function Views({ client }: { client: GameClient }) {
         <button onClick={() => client.set('paused', !client.paused)}>{client.paused ? 'Resume' : 'Pause'} <kbd>P</kbd></button>
         <button onClick={() => client.set('hudHidden', true)}>Hide HUD <kbd>H</kbd></button>
         <button onClick={() => (client.sim.mission === SKIRMISH ? client.leave() : client.brief(client.sim.mission))}>Leave</button>
+        <Sound client={client} />
         <label>
           Quality
           <select value={client.quality} onChange={(e) => client.set('quality', e.target.value as Quality)}>

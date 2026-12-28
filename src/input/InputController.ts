@@ -104,19 +104,24 @@ export class InputController {
     const { sim } = client;
     const target = sim.entities.get(view.picker.pick(x, y));
     if ((target?.kind === 'ship' || target?.kind === 'wing') && target.owner === 'ascendancy') {
-      if (commands.attack(sim, client.selection, target.id)) view.mark(view.position(target), true);
+      if (commands.attack(sim, client.selection, target.id)) this.confirm('attack', view.position(target));
       return;
     }
     const own = client.selected().filter((e) => (e.kind === 'ship' || e.kind === 'wing') && e.owner === 'union');
     if (!own.length) return;
     if (target?.kind === 'planet') {
       const to = commands.visit(sim, client.selection, target);
-      if (to) view.mark(new THREE.Vector3(to.x, to.y, to.z), false);
+      if (to) this.confirm('move', new THREE.Vector3(to.x, to.y, to.z));
       return;
     }
     const height = own.reduce((n, e) => n + e.position.y, 0) / own.length;
     const at = view.picker.groundPoint(x, y, height);
-    if (commands.move(sim, client.selection, at)) view.mark(at, false);
+    if (commands.move(sim, client.selection, at)) this.confirm('move', at);
+  }
+
+  private confirm(kind: 'move' | 'attack', at: THREE.Vector3): void {
+    this.view.mark(at, kind === 'attack');
+    this.client.events.emit('order', { kind });
   }
 
   private endDrag(): void {
@@ -133,6 +138,7 @@ export class InputController {
   };
 
   private key = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyM' && !e.metaKey && !e.ctrlKey && !e.repeat) return this.client.setSound({ muted: !this.client.sound.muted });
     if (this.client.screen !== 'play') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code in PAN_KEYS || e.code === 'KeyQ' || e.code === 'KeyE') {

@@ -5,6 +5,8 @@ import type { Mission } from '../fleet/mission';
 import { SKIRMISH } from '../fleet/scenario';
 import { CAMPAIGN } from '../story/campaign';
 import { loadProgress, saveProgress } from './progress';
+import { loadSound, saveSound } from './soundSettings';
+import type { SoundSettings } from './soundSettings';
 
 export type ViewPreset = 'system' | 'battle' | 'fleet' | 'flagship';
 /** What is over the battlefield: the title menu, the mission list with its briefing, or nothing. */
@@ -30,6 +32,8 @@ interface ClientEvents {
   /** Move the camera to frame an entity. */
   focus: { id: number };
   view: { preset: ViewPreset };
+  /** The player gave an order that was obeyed. */
+  order: { kind: 'move' | 'attack' };
   /** After every rendered frame, for HUD elements that track objects in space. */
   frame: { project: (e: FleetEntity) => ScreenPoint; cameraDistance: number };
 }
@@ -45,6 +49,7 @@ export class GameClient {
   screen: Screen = 'title';
   /** Completed missions. */
   readonly done = loadProgress();
+  sound = loadSound();
   radio: RadioMessage[] = [];
   hovered = 0;
   paused = false;
@@ -160,6 +165,12 @@ export class GameClient {
   set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox'>(key: K, value: this[K]): void {
     if (this[key] === value) return;
     this[key] = value;
+    this.changed();
+  }
+
+  setSound(change: Partial<SoundSettings>): void {
+    this.sound = { ...this.sound, ...change };
+    saveSound(this.sound);
     this.changed();
   }
 

@@ -5,8 +5,8 @@ missions fought around three worlds. **System war** puts everything on the field
 1,728 fighters at Aurelia, Ossian and Cinder, with fleets jumping between them. There is no economy,
 research, construction or multiplayer yet.
 
-Built with TypeScript, Vite, Three.js (WebGL 2) and React. Every model, texture and planet is
-generated in code at startup; there are no external art assets.
+Built with TypeScript, Vite, Three.js (WebGL 2) and React. Every model, texture,
+planet, sound and note of music is generated in code; there are no external assets.
 
 ## Run it
 
@@ -38,7 +38,7 @@ Open http://localhost:5173 in Chrome, Safari or Edge.
 | `G`, `X` | Select every ship, hold position |
 | `B` | Start the battle (system war) |
 | `1` `2` `3` `4` | System, fleet, flagship and next battle |
-| `P`, `H`, `Esc` | Pause, hide the HUD, clear selection |
+| `P`, `H`, `M`, `Esc` | Pause, hide the HUD, mute, clear selection |
 
 ## Architecture
 
@@ -48,6 +48,7 @@ src/
   story/    The campaign: briefings, forces, objectives, radio. Data only.
   app/      GameClient (screens, selection, clock), saved progress and camera direction.
   scene/    Three.js: sky, planets, ships, effects, combat, camera, picking.
+  audio/    Synthesised effects, the score and the mixer.
   input/    Mouse, trackpad and keyboard.
   ui/       React HUD.
   core/     Shared maths, noise and events.
@@ -62,6 +63,8 @@ tests/
 - To add a mission, append an entry to `story/campaign.ts`. The tests play every mission to check it can be won.
 - Fighters, effects and small ships are only drawn near the camera, so cost follows the battle in view.
 - Fighters live in flat arrays and draw as one instanced batch per side, so craft count barely affects draw calls.
+- The score in `audio/score.ts` is data, written a bar at a time from the current mood and how fierce the
+  fighting is. Browsers only allow sound after the first click or key press.
 - Planet and nebula shaders are baked to cube maps once at startup.
 - Quality "Auto" caps rendering at 1.5x pixel density and lowers it if the frame rate drops.
 
