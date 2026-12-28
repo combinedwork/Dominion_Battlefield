@@ -88,6 +88,15 @@ describe('construction and production', () => {
     expect(commands.buildBlocker(world, 'factory')).toBe('Not enough credits');
   });
 
+  it('slides a building to the nearest free spot, but never far from the base', () => {
+    const { x, y } = world.places.home;
+    // Dropped beside the headquarters, on a rock.
+    const near = commands.siteNear(world, 'refinery', { x: x + 4, y });
+    expect(near.ok).toBe(true);
+    expect(commands.placeBuilding(world, 'refinery', near.x, near.y)).not.toBeNull();
+    expect(commands.siteNear(world, 'refinery', world.places.enemy)).toMatchObject({ ok: false, inRange: false });
+  });
+
   it('gates units and turrets behind the buildings they need, then produces to the rally point', () => {
     world.money = 5000;
     expect(commands.queueUnit(world, 'tank')).toBe(false);

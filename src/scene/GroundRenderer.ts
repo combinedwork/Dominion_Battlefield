@@ -335,9 +335,10 @@ export class GroundRenderer {
     const { mode, world } = this.client;
     if (mode.type !== 'place' || !this.cursor) return;
     const { w, h } = BUILDINGS[mode.kind];
-    const tx = Math.round(this.cursor.x - w / 2);
-    const ty = Math.round(this.cursor.y - h / 2);
-    const { ok, tiles, inRange } = commands.checkPlacement(world, mode.kind, tx, ty);
+    const { x: tx, y: ty, ok, inRange } = commands.siteNear(world, mode.kind, this.cursor);
+    const { tiles } = commands.checkPlacement(world, mode.kind, tx, ty);
+    const fit = ok ? 'ok' : inRange ? 'blocked' : 'far';
+    if (this.client.fit !== fit) this.client.set('fit', fit);
     this.army.showGhost(mode.kind, tx + w / 2, ty + h / 2, ok);
     tiles.forEach((free, i) => {
       const at = { x: tx + (i % w) + 0.5, y: ty + Math.floor(i / w) + 0.5 };

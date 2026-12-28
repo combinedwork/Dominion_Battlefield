@@ -49,6 +49,14 @@ function sendGroup(world: World, all: Unit[], target: Vec, type: 'move' | 'attac
   }
 }
 
+/** How far a structure slides, in tiles, to find a spot that fits. */
+const SNAP = 4;
+
+const inBuildRange = (world: World, kind: BuildingKind, tx: number, ty: number): boolean => {
+  const { w, h } = BUILDINGS[kind];
+  return world.buildings(PLAYER).some((b) => distanceTo(tx + w / 2, ty + h / 2, b) <= RULES.buildRadius);
+};
+
 export const commands = {
   move(world: World, ids: Iterable<number>, target: Vec): void {
     sendGroup(world, ownUnits(world, ids), target, 'move');
@@ -112,10 +120,25 @@ export const commands = {
         tiles.push(world.map.buildable(x, y) && clear);
       }
     }
-    const cx = tx + def.w / 2;
-    const cy = ty + def.h / 2;
-    const inRange = world.buildings(PLAYER).some((b) => distanceTo(cx, cy, b) <= RULES.buildRadius);
+    const inRange = inBuildRange(world, kind, tx, ty);
     return { ok: inRange && tiles.every(Boolean), tiles, inRange };
+  },
+
+  /** Where a structure would go if dropped at a point: there, or the closest spot that fits a few tiles away. Without one, `ok` is false. */
+  siteNear(world: World, kind: BuildingKind, at: Vec): { x: number; y: number; ok: boolean; inRange: boolean } {
+    const { w, h } = BUILDINGS[kind];
+    const x = Math.round(at.x - w / 2);
+    const y = Math.round(at.y - h / 2);
+    const offsets: [number, number][] = [];
+    for (let dy = -SNAP; dy <= SNAP; dy++) for (let dx = -SNAP; dx <= SNAP; dx++) offsets.push([dx, dy]);
+    offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    let inRange = false;
+    for (const [dx, dy] of offsets) {
+      if (!inBuildRange(world, kind, x + dx, y + dy)) continue;
+      inRange = true;
+      if (commands.checkPlacement(world, kind, x + dx, y + dy).ok) return { x: x + dx, y: y + dy, ok: true, inRange };
+    }
+    return { x, y, ok: false, inRange };
   },
 
   placeBuilding(world: World, kind: BuildingKind, tx: number, ty: number): Building | null {

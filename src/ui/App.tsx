@@ -121,9 +121,10 @@ function Outcome({ client }: { client: GameClient }) {
 function Prompt({ client }: { client: GameClient }) {
   const { mode } = client;
   if (mode.type === 'normal') return null;
+  const fit = mode.type === 'place' ? client.fit : 'ok';
   return (
-    <p className="panel prompt" role="status">
-      {mode.type === 'place' ? `Click to place the ${BUILDINGS[mode.kind].name}. Hold Shift to place more.` : 'Click where to attack. Units fight everything on the way.'}
+    <p className={`panel prompt ${fit}`} role="status">
+      {fit === 'far' ? 'Too far from your base. Click to go there.' : fit === 'blocked' ? 'No room here. Try clear, level ground beside your base.' : mode.type === 'place' ? `Click to place the ${BUILDINGS[mode.kind].name}. Hold Shift to place more.` : 'Click where to attack. Units fight everything on the way.'}
       <span>Right-click to cancel</span>
     </p>
   );

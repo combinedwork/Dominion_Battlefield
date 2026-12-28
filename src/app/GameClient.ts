@@ -1,10 +1,11 @@
-import { BUILDINGS, PLAYER, RULES } from '../config/definitions';
+import { PLAYER, RULES } from '../config/definitions';
 import type { BuildingKind, UnitKind } from '../config/definitions';
 import { harder } from '../config/difficulty';
 import type { Difficulty } from '../config/difficulty';
 import { Emitter } from '../core/Emitter';
 import type { Vec } from '../core/vec';
 import { commands } from '../sim/commands';
+import { distanceTo } from '../sim/entities';
 import type { Building, Entity, Unit } from '../sim/entities';
 import type { Mission } from '../sim/mission';
 import { World } from '../sim/World';
@@ -63,6 +64,8 @@ export class GameClient {
   alarm: (Vec & { time: number }) | null = null;
   /** Corners of the camera's view on the ground, for the map. */
   view: Vec[] = [];
+  /** Whether the building in hand fits where the pointer is, for the hint on screen. */
+  fit: 'ok' | 'far' | 'blocked' = 'ok';
   hovered = 0;
   paused = false;
   hudHidden = false;
@@ -268,9 +271,12 @@ export class GameClient {
   place(at: Vec, keep: boolean): boolean {
     if (this.mode.type !== 'place') return false;
     const { kind } = this.mode;
-    const { w, h } = BUILDINGS[kind];
-    if (!commands.placeBuilding(this.world, kind, Math.round(at.x - w / 2), Math.round(at.y - h / 2))) {
-      this.say('Command', commands.buildBlocker(this.world, kind) ?? 'Build on clear, level ground close to your base.');
+    const site = commands.siteNear(this.world, kind, at);
+    if (!site.ok || !commands.placeBuilding(this.world, kind, site.x, site.y)) {
+      const why = commands.buildBlocker(this.world, kind);
+      const far = !why && !site.inRange;
+      this.say('Command', why ? `${why}.` : far ? 'That is too far from your base. Taking you there now, so you can build next to it.' : 'There is no room here. Pick clear, level ground beside your base.', 5);
+      if (far) this.showBase(at);
       return false;
     }
     this.events.emit('order', { kind: 'move' });
@@ -280,7 +286,18 @@ export class GameClient {
   }
 
   build(kind: BuildingKind): void {
-    this.set('mode', this.mode.type === 'place' && this.mode.kind === kind ? { type: 'normal' } : { type: 'place', kind });
+    const again = this.mode.type === 'place' && this.mode.kind === kind;
+    this.set('mode', again ? { type: 'normal' } : { type: 'place', kind });
+    if (again || !this.view.length) return;
+    // Nothing can be built far from the base, so go there if the camera is elsewhere.
+    const middle = { x: this.view.reduce((n, p) => n + p.x, 0) / this.view.length, y: this.view.reduce((n, p) => n + p.y, 0) / this.view.length };
+    if (!this.world.buildings(PLAYER).some((b) => distanceTo(middle.x, middle.y, b) <= RULES.buildRadius)) this.showBase(middle);
+  }
+
+  /** Moves the camera to the player's building closest to a point. */
+  private showBase(from: Vec): void {
+    const b = this.world.buildings(PLAYER).sort((a, c) => distanceTo(from.x, from.y, a) - distanceTo(from.x, from.y, c))[0];
+    if (b) this.events.emit('focus', { x: b.x, y: b.y });
   }
 
   train(kind: UnitKind, count = 1): void {
@@ -310,7 +327,7 @@ export class GameClient {
     this.changed();
   }
 
-  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox' | 'mode'>(key: K, value: this[K]): void {
+  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox' | 'mode' | 'fit'>(key: K, value: this[K]): void {
     if (this[key] === value) return;
     this[key] = value;
     this.changed();
