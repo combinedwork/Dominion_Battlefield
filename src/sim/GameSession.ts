@@ -1,9 +1,9 @@
 import { BUILDINGS, PLAYER, RULES } from '../config/definitions';
 import type { BuildingKind } from '../config/definitions';
-import type { Building, Entity, Unit } from '../sim/entities';
-import { World } from '../sim/World';
-import { Emitter } from './Emitter';
-import type { Vec } from './iso';
+import type { Building, Entity, Unit } from './entities';
+import { World } from './World';
+import { Emitter } from '../core/Emitter';
+import type { Vec } from '../core/iso';
 
 export type PointerMode = { type: 'normal' } | { type: 'place'; kind: BuildingKind } | { type: 'attackMove' };
 export type Phase = 'briefing' | 'running' | 'paused' | 'over';

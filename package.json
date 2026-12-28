@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PROJECT DOMINION - an original futuristic real-time strategy game for the browser.",
+  "description": "PROJECT DOMINION - an original space real-time strategy game for the browser.",
   "engines": {
     "node": ">=22.12"
   },
@@ -16,9 +16,15 @@
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^6.0.1",
-    "phaser": "^3.90.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
