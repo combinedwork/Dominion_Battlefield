@@ -52,7 +52,7 @@ const FORTRESS: Site[] = [
  */
 export const CAMPAIGN: Mission[] = [
   {
-    id: 'ground-1', title: 'No Answer from Cinder', world: 'Cinder', biome: 'ash', seed: 4, energy: 0,
+    id: 'ground-1', title: 'No Answer from Cinder', world: 'Cinder', biome: 'ash', seed: 4, money: 0,
     briefing: [
       { speaker: MARSH, text: 'The relay station on Cinder went quiet nineteen hours ago. No distress call, no weather, no carrier wave. Miners forget to report. Relays do not.' },
       { speaker: MARSH, text: 'We have put you down south-west of it with tanks, scouts and riflemen. Walk up and find out why nobody is answering.' },
@@ -84,7 +84,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'The relay was cut free cleanly, by people who knew where every bolt was. In the wreck of an enemy tank your riflemen find a word stencilled on the bulkhead: Ascendancy.',
   },
   {
-    id: 'ground-2', title: 'Highport Under Fire', world: 'Aurelia', biome: 'green', seed: 11, energy: 2000,
+    id: 'ground-2', title: 'Highport Under Fire', world: 'Aurelia', biome: 'green', seed: 11, money: 2000,
     briefing: [
       { speaker: MARSH, text: 'They took the relay so we would not see them coming. They have landed on the plain outside Highport and they are building something.' },
       { speaker: VARGA, text: 'I can have an armoured column with you in three minutes. Build up, hold the base until then, and we will push them off this planet together.' },
@@ -113,7 +113,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Highport is burning in two places and still building in the other nine. The prisoners will say only one thing, all of them, in the same old mining dialect: we have come home.',
   },
   {
-    id: 'ground-3', title: 'The Last Convoy', world: 'Cinder', biome: 'ash', seed: 23, energy: 1500,
+    id: 'ground-3', title: 'The Last Convoy', world: 'Cinder', biome: 'ash', seed: 23, money: 1500,
     briefing: [
       { speaker: RENN, text: 'I have a thousand miners and one crawler, and room for all of them if nobody is precious about personal space. I need two minutes to load.' },
       { speaker: MARSH, text: 'You will not have the numbers to win there. Hold, load, and get the crawler to the landing field in the south-east. Nothing else matters today.' },
@@ -144,7 +144,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Open Sky lifts off with a thousand passengers and eleven working seats. That night Captain Renn asks Highport for the colony records from sixty years ago. The request is refused.',
   },
   {
-    id: 'ground-4', title: 'Under the Ice', world: 'Hale, moon of Ossian', biome: 'ice', seed: 31, energy: 3000,
+    id: 'ground-4', title: 'Under the Ice', world: 'Hale, moon of Ossian', biome: 'ice', seed: 31, money: 3000,
     briefing: [
       { speaker: VARGA, text: 'They are melting ice for reactor fuel on Hale. Two depots, one in the north-west and one in the east. No fuel, no war.' },
       { speaker: VARGA, text: 'Build your own base first. Longbows outrange their towers, so let them do the knocking.' },
@@ -171,7 +171,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'In the bunker under the second depot you find bunks, a school and a garden under lamps. These were not barracks. A girl of nine tells the medics her family is from Cinder, and has been for four generations.',
   },
   {
-    id: 'deep-1', title: 'Black Water', world: 'The ocean under Hale', biome: 'deep', seed: 38, energy: 3500,
+    id: 'deep-1', title: 'Black Water', world: 'The ocean under Hale', biome: 'deep', seed: 38, money: 3500,
     briefing: [
       { speaker: VARGA, text: 'The depots were only the top of it. Pipes run down through the ice into an ocean nobody has ever mapped, and there is a submarine yard on the bottom.' },
       { speaker: MARSH, text: 'We have lowered a dock, a refinery and every submarine the Union owns. It is dark down there. Mantas have the best sonar, so let them go first.' },
@@ -200,7 +200,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'The yard collapses into the silt. In its office, dry behind a bulkhead, hangs a painting of a blue sky by somebody who had clearly never seen one. The harbour log lists one more departure: a walker, carrying charts, bound for the surface.',
   },
   {
-    id: 'ground-5', title: 'The Last Sermon', world: 'Hale, moon of Ossian', biome: 'ice', seed: 44, energy: 3500,
+    id: 'ground-5', title: 'The Last Sermon', world: 'Hale, moon of Ossian', biome: 'ice', seed: 44, money: 3500,
     briefing: [
       { speaker: MARSH, text: 'The walker Last Sermon carries their charts, every landing site they have prepared. A lifter is on its way to collect it.' },
       { speaker: VARGA, text: 'Nine minutes, then it is gone and they can appear anywhere. It is a mining Colossus with a lance on it. Bring a lot of tanks, and do not bunch up.' },
@@ -223,7 +223,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'The charts are recovered, and so is the walker\'s log, copied by hand from an older one. When the volcanoes opened, nine thousand colonists were still on Cinder. The Union sealed the lanes to save fuel for Aurelia. The archive says no survivors. The log lists two thousand names.',
   },
   {
-    id: 'ground-6', title: 'Two Fires', world: 'Aurelia', biome: 'green', seed: 52, energy: 4000,
+    id: 'ground-6', title: 'Two Fires', world: 'Aurelia', biome: 'green', seed: 52, money: 4000,
     briefing: [
       { speaker: MARSH, text: 'Two camps in one night. One is aimed at your base. The other is aimed at the field hospital on the southern road.' },
       { speaker: VARGA, text: 'You cannot be in both places. Your army can. Put some of it at the hospital early, and do not send all of it.' },
@@ -253,7 +253,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Both camps fall. Captain Renn reads the two thousand names aloud on an open channel, to both armies. It takes three hours. Nobody fires. Then the Prelate answers with a single line: come to Cinder and say it to our faces.',
   },
   {
-    id: 'sea-1', title: 'The Narrow Sea', world: 'Coast of Aurelia', biome: 'sea', seed: 71, energy: 4500,
+    id: 'sea-1', title: 'The Narrow Sea', world: 'Coast of Aurelia', biome: 'sea', seed: 71, money: 4500,
     briefing: [
       { speaker: MARSH, text: 'Cinder is an answer, but the lifters that would take us there launch from the coast, and there is a fleet across the harbour mouth. Ore carriers, mostly. Somebody has put guns on them.' },
       { speaker: VARGA, text: 'At the head of it is the Leviathan, a whole refinery that floats. Destroyers for their submarines, cruisers for their jets, battleships for everything else. Do not send a battleship anywhere alone.' },
@@ -284,7 +284,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'The Leviathan goes down slowly, upright, with all its lamps on. Union boats pick its crew out of the water until morning. Most of them had never learned to swim. There had never been anywhere to do it.',
   },
   {
-    id: 'air-1', title: 'Red Sky', world: 'Cinder', biome: 'ash', seed: 58, energy: 4500,
+    id: 'air-1', title: 'Red Sky', world: 'Cinder', biome: 'ash', seed: 58, money: 4500,
     briefing: [
       { speaker: VARGA, text: 'We are going to Cinder, and their jets are in the way. They fly from an air base in the north-east called the Rookery.' },
       { speaker: VARGA, text: 'You have an airfield and your own wing now. Jets come home to rearm by themselves. Keep flak and rocket squads near anything you would like to keep, and burn that base down.' },
@@ -315,7 +315,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'The last Wasp lands on your own airfield with its lights on and its hands, so to speak, up. Its pilot asks one question before the medics take her: is the old colony still there? The road to it is open now.',
   },
   {
-    id: 'ground-7', title: 'What Cinder Remembers', world: 'Cinder', biome: 'ash', seed: 63, energy: 4000,
+    id: 'ground-7', title: 'What Cinder Remembers', world: 'Cinder', biome: 'ash', seed: 63, money: 4000,
     briefing: [
       { speaker: RENN, text: 'Some of them want to talk. The garrison of Ashen Crown does not, and it is sitting on top of the old colony with guns on every road.' },
       { speaker: VARGA, text: 'Three roads in. Pick one, or make them think you have picked one. Take Ashen Crown and we find out whether there is a peace to be had.' },
@@ -343,7 +343,7 @@ export const CAMPAIGN: Mission[] = [
     victory: 'Under the ash the first colony is intact, swept and lit, with a place laid at every table. Half the Ascendancy lays down its arms beside it. The other half follows Prelate Oras, who has waited too long for a different ending.',
   },
   {
-    id: 'ground-8', title: 'Dominion', world: 'Aurelia', biome: 'green', seed: 77, energy: 5000,
+    id: 'ground-8', title: 'Dominion', world: 'Aurelia', biome: 'green', seed: 77, money: 5000,
     briefing: [
       { speaker: ORAS, text: 'You offer us names on a wall. I was promised a world.' },
       { speaker: VARGA, text: 'That is everything they have left, on the plain below Highport. Oras is walking with it, in a Colossus called Unbroken Vow.' },
@@ -378,7 +378,7 @@ export const CAMPAIGN: Mission[] = [
 
 /** Everything on one field: two bases, camps on every road and about two hundred units from the first minute. */
 export const SKIRMISH: Mission = {
-  id: 'open-battle', title: 'Open battle', world: 'Aurelia', biome: 'green', seed: 7, energy: 10000,
+  id: 'open-battle', title: 'Open battle', world: 'Aurelia', biome: 'green', seed: 7, money: 10000,
   briefing: [],
   buildings: [
     ...FULL_BASE, site(PLAYER, 'factory', 'home', 2, 9), site(PLAYER, 'refinery', 'home', -7, -4),
@@ -406,7 +406,7 @@ export const SKIRMISH: Mission = {
 
 /** Two fleets of warships among islands, with submarines below them and jets above. */
 export const SEA_SKIRMISH: Mission = {
-  id: 'open-sea', title: 'Sea battle', world: 'Aurelia', biome: 'sea', seed: 27, energy: 8000,
+  id: 'open-sea', title: 'Sea battle', world: 'Aurelia', biome: 'sea', seed: 27, money: 8000,
   briefing: [],
   buildings: [
     ...HARBOUR, site(PLAYER, 'shipyard', 'home', 3, 10), site(PLAYER, 'airfield', 'home', -8, -5), site(PLAYER, 'flak', 'home', 11, 2),
@@ -433,7 +433,7 @@ export const SEA_SKIRMISH: Mission = {
 
 /** Two submarine fleets on the sea floor. */
 export const DEEP_SKIRMISH: Mission = {
-  id: 'open-deep', title: 'Underwater battle', world: 'Hale', biome: 'deep', seed: 17, energy: 6000,
+  id: 'open-deep', title: 'Underwater battle', world: 'Hale', biome: 'deep', seed: 17, money: 6000,
   briefing: [],
   buildings: [
     ...SEA_BASE, site(PLAYER, 'dock', 'home', 2, 9), site(PLAYER, 'battery', 'home', 10, 1),

@@ -69,7 +69,7 @@ describe('aircraft', () => {
   });
 
   it('is limited by pads', () => {
-    world.energy = 1e5;
+    world.money = 1e5;
     for (let i = 0; i < PADS + 3; i++) commands.queueUnit(world, 'jet');
     expect(field.queue).toHaveLength(PADS);
     expect(commands.unitBlocker(world, 'jet')).toBe('Needs a pad');
@@ -104,7 +104,7 @@ describe('soldiers', () => {
 describe('submarines', () => {
   it('are what gets built on the sea floor', () => {
     const sea = new World({ ...FIELD, biome: 'deep', buildings: [...FIELD.buildings, { owner: PLAYER, kind: 'dock', at: 'home', dx: 8 }] }, 64);
-    sea.energy = 5000;
+    sea.money = 5000;
     expect(commands.queueUnit(sea, 'barracuda')).toBe(true);
     expect(commands.unitBlocker(sea, 'tank')).toMatch(/Needs/);
     expect(BUILDINGS.dock.produces).toContain('seawolf');

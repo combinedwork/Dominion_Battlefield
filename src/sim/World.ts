@@ -13,6 +13,7 @@ import { updateCombat } from './systems/combat';
 import { updateConstruction } from './systems/construction';
 import { park, updateFlight } from './systems/flight';
 import { updateHarvest } from './systems/harvest';
+import { Supply } from './systems/supply';
 import { updateMovement } from './systems/movement';
 import { Vision } from './Vision';
 
@@ -29,6 +30,8 @@ export interface WorldEvents {
   constructionComplete: { building: Building };
   unitReady: { unit: Unit };
   arrived: { units: Unit[] };
+  /** Money or ammunition gained at a point on the field. */
+  earned: { x: number; y: number; money: number; ammo: number; why: 'harvest' | 'bounty' | 'crate' | 'job' };
   raid: { size: number; at: Vec };
   radio: { speaker: string; text: string };
   stage: { index: number };
@@ -45,9 +48,11 @@ export class World {
   readonly places: Record<Place, Vec>;
   readonly paths: Pathfinder;
   readonly runner: MissionRunner;
+  readonly supply: Supply;
   readonly vision: Record<Owner, Vision>;
   projectiles: Projectile[] = [];
-  energy: number;
+  /** The player's credits. */
+  money: number;
   time = 0;
   tick = 0;
   status: GameStatus = 'playing';
@@ -58,9 +63,10 @@ export class World {
     this.map = layout.map;
     this.places = layout.places;
     this.paths = new Pathfinder(this.map);
-    this.energy = mission.energy;
+    this.money = mission.money;
     this.runner = new MissionRunner(this, mission);
     this.runner.setup();
+    this.supply = new Supply(this);
     this.vision = { union: new Vision(this, 'union'), ascendancy: new Vision(this, 'ascendancy') };
     this.vision.union.update();
     this.vision.ascendancy.update();
@@ -87,6 +93,7 @@ export class World {
     updateCombat(this, dt);
     updateFlight(this, dt);
     updateMovement(this, dt);
+    this.supply.update();
     const result = this.runner.update();
     if (!result) return;
     this.status = result;

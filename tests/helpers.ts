@@ -10,13 +10,13 @@ export const STEP = 1 / RULES.tickRate;
 
 /** A small quiet field with one base each, for testing rules in isolation. */
 export const FIELD: Mission = {
-  id: 'test', title: 'Test', world: 'Test', biome: 'green', seed: 7, energy: 2000, briefing: [], victory: '',
+  id: 'test', title: 'Test', world: 'Test', biome: 'green', seed: 7, money: 2000, briefing: [], victory: '',
   buildings: [{ owner: 'union', kind: 'hq', at: 'home' }, { owner: 'ascendancy', kind: 'stronghold', at: 'enemy' }],
   forces: [
     { owner: 'union', at: 'home', dx: 5, dy: -4, units: [['tank', 2], ['scout', 2]] },
     { owner: 'union', at: 'home', dx: 4, dy: 4, units: [['harvester', 1]] },
   ],
-  raids: [], stages: [{ type: 'destroyAll', text: '' }],
+  raids: [], stages: [{ type: 'destroyAll', text: '' }], extras: false,
 };
 
 /** Runs the simulation for up to `seconds`, stopping early once `until` is true. Returns elapsed time. */
@@ -57,6 +57,7 @@ export function play(mission: Mission, seconds = 1500): World {
 }
 
 function manageBase(world: World): void {
+  if (world.supply.ammo < 600) commands.buyAmmo(world);
   const have = (kind: BuildingKind): number => world.buildings(PLAYER).filter((b) => b.kind === kind).length;
   if (!have('hq')) return;
   const { biome } = world.mission;
@@ -66,7 +67,7 @@ function manageBase(world: World): void {
   if (next && !commands.buildBlocker(world, next)) placeAnywhere(world, next);
   const count = (kind: string): number => world.units(PLAYER).filter((u) => u.kind === kind).length;
   const jobs = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
-  if (jobs > 6 || (next && world.energy < 1800)) return;
+  if (jobs > 6 || (next && world.money < 1800)) return;
   if (count(worker) < 5) commands.queueUnit(world, worker);
   if (biome === 'sea') {
     const rarest = ([['destroyer', 4], ['cruiser', 2], ['battleship', 1], ['barracuda', 1]] as const).map(([k, share]) => ({ k, n: count(k) / share })).sort((a, b) => a.n - b.n)[0].k;

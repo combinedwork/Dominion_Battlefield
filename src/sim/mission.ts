@@ -60,7 +60,9 @@ export interface Mission {
   biome: Biome;
   seed: number;
   briefing: Line[];
-  energy: number;
+  money: number;
+  /** Set to false for a field without bounties, crates and side jobs. */
+  extras?: boolean;
   /** Structures as kind, place, offset and optional name. */
   buildings: { owner: Owner; kind: BuildingKind; at: Place; dx?: number; dy?: number; name?: string }[];
   forces: Force[];

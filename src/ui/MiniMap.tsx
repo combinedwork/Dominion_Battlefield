@@ -82,6 +82,13 @@ export function MiniMap({ client }: { client: GameClient }) {
         g.stroke();
         g.globalAlpha = 1;
       };
+      for (const c of world.supply.crates) {
+        if (!client.reveals(c)) continue;
+        g.fillStyle = c.money ? '#ffd166' : '#8fe08a';
+        g.fillRect(c.x * k - 1.5, c.y * k - 1.5, 3, 3);
+      }
+      const errand = world.supply.job?.place;
+      if (errand && world.status === 'playing') pulse(errand, '#8fe08a', 1900);
       const goal = world.runner.goal();
       if (goal && world.status === 'playing') pulse(goal, '#ffb04a', 1600);
       if (client.alarm && world.time - client.alarm.time < 6) pulse(client.alarm, '#ff5a3a', 700);

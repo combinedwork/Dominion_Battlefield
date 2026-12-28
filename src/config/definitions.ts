@@ -56,7 +56,7 @@ export interface UnitDef {
   weapon?: WeaponDef;
   /** Used on whatever the main weapon cannot hit. */
   second?: WeaponDef;
-  /** Energy carried per trip; only harvesters have this. */
+  /** Credits' worth of crystal carried per trip; only harvesters have this. */
   capacity?: number;
   /** Flies over everything, and needs an airfield to rearm after this many rounds. */
   air?: boolean;
@@ -97,7 +97,7 @@ const building = (kind: BuildingKind, d: Omit<BuildingDef, 'kind' | 'armour'>): 
 
 export const UNITS: Record<UnitKind, UnitDef> = {
   harvester: unit('harvester', {
-    name: 'Harvester', description: 'Gathers energy crystal on its own. Unarmed.',
+    name: 'Harvester', description: 'Gathers crystal on its own and brings it in for credits. Unarmed.',
     cost: 600, buildTime: 10, hp: 700, armour: 'heavy', speed: 3, turnRate: 3, radius: 0.55, sight: 7, capacity: 400,
   }),
   rifles: unit('rifles', {
@@ -160,7 +160,7 @@ export const UNITS: Record<UnitKind, UnitDef> = {
     weapon: { damage: 150, range: 13, cooldown: 4.2, projectileSpeed: 9, style: 'torpedo', splash: 1.6 },
   }),
   barge: unit('barge', {
-    name: 'Harvest Barge', description: 'Gathers energy crystal from the shallows on its own. Unarmed.',
+    name: 'Harvest Barge', description: 'Gathers crystal from the shallows on its own and brings it in for credits. Unarmed.',
     cost: 600, buildTime: 10, hp: 800, armour: 'heavy', speed: 3, turnRate: 2.6, radius: 0.7, sight: 8, capacity: 400, ship: true,
   }),
   cutter: unit('cutter', {
@@ -264,7 +264,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     cost: 0, buildTime: 0, hp: 3600, w: 4, h: 4, sight: 12, dropoff: true,
   }),
   refinery: building('refinery', {
-    name: 'Energy Refinery', description: 'Turns crystal into energy. Comes with a free Harvester.',
+    name: 'Crystal Refinery', description: 'Turns crystal into credits. Comes with a free harvester.',
     cost: 800, buildTime: 10, hp: 1500, w: 4, h: 3, sight: 8, dropoff: true, bonus: true,
   }),
   barracks: building('barracks', {
@@ -354,7 +354,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
 interface Menu {
   buildings: BuildingKind[];
   units: UnitKind[];
-  /** What gathers energy here. */
+  /** What gathers crystal here. */
   worker: UnitKind;
   /** Stands in for required structures that cannot be built here. */
   yard: BuildingKind;
@@ -383,6 +383,17 @@ export const RULES = {
   sellRefund: 0.5,
   gatherRate: 48,
   unloadRate: 260,
+  /** Rounds in stock at the start: a reserve, and more for every armed unit. */
+  startingAmmo: 1000,
+  ammoPerUnit: 25,
+  /** What one purchase gives and costs. */
+  ammoPack: 500,
+  ammoPrice: 300,
+  /** Health of wrecked vehicles and buildings that makes up one crate of ammunition. */
+  salvagePerCrate: 1000,
+  crateAmmo: 50,
+  /** How much slower everything fires with no ammunition left. */
+  dryRate: 3,
   /** How far guards chase before going back to their post. */
   leash: 16,
 };

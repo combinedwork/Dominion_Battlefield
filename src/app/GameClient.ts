@@ -35,6 +35,9 @@ interface ClientEvents {
 
 const STEP = 1 / RULES.tickRate;
 
+/** Rounds left at which the player is warned. */
+export const LOW_AMMO = 400;
+
 /**
  * State shared by the scene, input and React HUD. The simulation does not know about it, and the
  * renderer and HUD only talk to each other through it.
@@ -94,6 +97,12 @@ export class GameClient {
     return !this.fogged || this.world.vision[PLAYER].at(x, y);
   }
 
+  /** Whether something lying on the ground can be shown: the land there has been seen. */
+  reveals(p: Vec): boolean {
+    const { map, vision } = this.world;
+    return !this.fogged || vision[PLAYER].explored[map.index(Math.floor(p.x), Math.floor(p.y))] === 1;
+  }
+
   /** A mission opens once the one before it is done, and stays open if missions are added ahead of it. */
   unlocked(index: number): boolean {
     return index === 0 || this.done.has(CAMPAIGN[index - 1].id) || CAMPAIGN.slice(index).some((m) => this.done.has(m.id));
@@ -141,7 +150,7 @@ export class GameClient {
     }
     this.alpha = this.accumulator / STEP;
     if (this.screen === 'title' && (this.world.status !== 'playing' || this.world.time > 170)) this.leave();
-    // Damage and energy change constantly; the HUD only needs to follow a few times a second.
+    // Damage and money change constantly; the HUD only needs to follow a few times a second.
     this.sinceRefresh += seconds;
     if (this.sinceRefresh > 0.2) {
       this.sinceRefresh = 0;
@@ -272,6 +281,12 @@ export class GameClient {
     this.changed();
   }
 
+  buyAmmo(): void {
+    if (!commands.buyAmmo(this.world)) this.say('Command', `Ammunition costs $${RULES.ammoPrice}. Harvest crystal, destroy enemies or finish the side job to earn it.`);
+    else this.events.emit('order', { kind: 'move' });
+    this.changed();
+  }
+
   sell(id: number): void {
     commands.sell(this.world, id);
     this.selection.delete(id);
@@ -335,6 +350,19 @@ export class GameClient {
       const quiet = !this.alarm || world.time - this.alarm.time > 25;
       this.alarm = { x: e.x, y: e.y, time: world.time };
       if (quiet) this.say('Command', `${e.name || e.def.name} under attack. Press Space to go there.`);
+    });
+    world.events.on('earned', ({ why, money, ammo }) => {
+      if (why === 'job') this.say('Command', `Side job done. You earned $${money} and ${ammo} rounds.`);
+      else if (why === 'crate') this.changed();
+    });
+    // Speaks up once when supplies run low, and once more when they are gone.
+    let warned = 0;
+    world.events.on('shot', ({ source }) => {
+      if (source.owner !== PLAYER) return;
+      const { ammo } = world.supply;
+      const level = ammo <= 0 ? 2 : ammo < LOW_AMMO ? 1 : 0;
+      if (level > warned) this.say('Command', level === 2 ? 'We are out of ammunition, so everyone is firing slowly. Press B to buy more.' : 'Ammunition is running low. Press B to buy more, or pick up supply crates.');
+      if (level > warned || ammo > LOW_AMMO * 2) warned = level;
     });
     world.events.on('constructionComplete', ({ building: b }) => b.owner === PLAYER && this.say('Command', `${b.def.name} ready.`, 4));
     return world;

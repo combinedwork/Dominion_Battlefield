@@ -1,5 +1,5 @@
 import { angleDelta, turnTowards } from '../../core/math';
-import { RULES, VERSUS } from '../../config/definitions';
+import { PLAYER, RULES, VERSUS } from '../../config/definitions';
 import type { WeaponDef, WeaponStyle } from '../../config/definitions';
 import { distanceTo } from '../entities';
 import type { Entity, Projectile, Unit } from '../entities';
@@ -165,7 +165,9 @@ function aimAndFire(world: World, e: Entity, target: Entity | null, dt: number):
 
 export function fire(world: World, e: Entity, weapon: WeaponDef, target: Entity): void {
   const want = Math.atan2(target.y - e.y, target.x - e.x);
-  e.cooldown = weapon.cooldown;
+  // Without supplies the player's troops eke out what they carry.
+  const supplied = e.owner !== PLAYER || world.supply.spend(weapon);
+  e.cooldown = weapon.cooldown * (supplied ? 1 : RULES.dryRate);
   const x = e.x + Math.cos(want) * 0.55;
   const y = e.y + Math.sin(want) * 0.55;
   const projectile = world.addProjectile({

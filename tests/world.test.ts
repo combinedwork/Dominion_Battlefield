@@ -53,17 +53,17 @@ describe('movement', () => {
 describe('economy', () => {
   it('harvests without any player input', () => {
     run(world, 60);
-    expect(world.energy).toBeGreaterThanOrEqual(FIELD.energy + UNITS.harvester.capacity!);
+    expect(world.money).toBeGreaterThanOrEqual(FIELD.money + UNITS.harvester.capacity!);
   });
 
   it('keeps several harvesters working at once', () => {
     for (let i = 0; i < 4; i++) world.startHarvesting(world.addUnit('harvester', PLAYER, world.places.home.x + 3 + i, world.places.home.y + 5));
     run(world, 120);
-    expect(world.energy).toBeGreaterThan(FIELD.energy + 5 * 400 * 2);
+    expect(world.money).toBeGreaterThan(FIELD.money + 5 * 400 * 2);
   });
 
-  it('never loses or invents energy', () => {
-    const total = () => world.energy + world.map.crystals.reduce((a, b) => a + b, 0) + own('harvester').reduce((a, u) => a + u.cargo, 0);
+  it('never loses or invents money', () => {
+    const total = () => world.money + world.map.crystals.reduce((a, b) => a + b, 0) + own('harvester').reduce((a, u) => a + u.cargo, 0);
     const before = total();
     run(world, 90);
     expect(total()).toBeCloseTo(before, 0);
@@ -73,7 +73,7 @@ describe('economy', () => {
 describe('construction and production', () => {
   it('builds a refinery that brings a working harvester', () => {
     const b = placeAnywhere('refinery');
-    expect(world.energy).toBeCloseTo(FIELD.energy - BUILDINGS.refinery.cost);
+    expect(world.money).toBeCloseTo(FIELD.money - BUILDINGS.refinery.cost);
     run(world, BUILDINGS.refinery.buildTime + 0.5);
     expect(b.progress).toBe(1);
     expect(b.hp).toBeCloseTo(b.maxHp);
@@ -84,12 +84,12 @@ describe('construction and production', () => {
     const { x, y } = world.places.home;
     expect(commands.placeBuilding(world, 'factory', x, y)).toBeNull();
     expect(commands.checkPlacement(world, 'factory', world.places.enemy.x, world.places.enemy.y + 4).inRange).toBe(false);
-    world.energy = 10;
-    expect(commands.buildBlocker(world, 'factory')).toBe('Not enough energy');
+    world.money = 10;
+    expect(commands.buildBlocker(world, 'factory')).toBe('Not enough credits');
   });
 
   it('gates units and turrets behind the buildings they need, then produces to the rally point', () => {
-    world.energy = 5000;
+    world.money = 5000;
     expect(commands.queueUnit(world, 'tank')).toBe(false);
     expect(commands.buildBlocker(world, 'turret')).toMatch(/Needs/);
     const factory = placeAnywhere('factory');
@@ -107,14 +107,14 @@ describe('construction and production', () => {
   });
 
   it('refunds cancelled units', () => {
-    world.energy = 5000;
+    world.money = 5000;
     placeAnywhere('factory');
     run(world, BUILDINGS.factory.buildTime + 0.5);
     own('harvester').forEach((h) => commands.stop(world, [h.id]));
-    const before = world.energy;
+    const before = world.money;
     commands.queueUnit(world, 'tank');
     commands.cancelUnit(world, 'tank');
-    expect(world.energy).toBe(before);
+    expect(world.money).toBe(before);
   });
 });
 

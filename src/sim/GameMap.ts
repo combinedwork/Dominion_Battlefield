@@ -14,7 +14,7 @@ export class GameMap {
   readonly terrain: Uint8Array;
   /** Building id per tile, 0 when free. */
   readonly occupied: Int32Array;
-  /** Remaining energy per tile. */
+  /** Credits' worth of crystal left per tile. */
   readonly crystals: Float32Array;
   readonly crystalsMax: Float32Array;
   /** Goes up whenever a building appears or disappears, so cached routes know they are stale. */

@@ -132,6 +132,11 @@ export class AudioDirector {
     });
     events.on('constructionComplete', ({ building }) => building.owner === PLAYER && this.play('built'));
     events.on('unitReady', ({ unit }) => unit.owner === PLAYER && this.play('ready'));
+    events.on('earned', ({ x, y, why }) => {
+      if (why === 'crate') this.play('built');
+      else if (why === 'job') this.play('stage');
+      else if (why === 'harvest') this.play('ready', { at: this.point(x, y), gain: 0.7 });
+    });
     events.on('radio', () => this.play('radio'));
     events.on('stage', () => this.play('stage'));
   }

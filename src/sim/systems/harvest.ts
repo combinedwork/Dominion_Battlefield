@@ -68,6 +68,8 @@ function tick(world: World, u: Unit, order: HarvestOrder, dt: number): void {
       if (distanceTo(u.x, u.y, drop) < 1.05) {
         u.path = [];
         order.phase = 'unload';
+        // Remembers the load, to report it once it is all in.
+        order.wait = u.cargo;
         return;
       }
       order.wait -= dt;
@@ -80,8 +82,9 @@ function tick(world: World, u: Unit, order: HarvestOrder, dt: number): void {
     case 'unload': {
       const amount = Math.min(RULES.unloadRate * dt, u.cargo);
       u.cargo -= amount;
-      if (u.owner === PLAYER) world.energy += amount;
+      if (u.owner === PLAYER) world.money += amount;
       if (u.cargo <= 0.001) {
+        if (u.owner === PLAYER) world.supply.earn(u, Math.round(order.wait), 0, 'harvest');
         u.cargo = 0;
         order.phase = 'seek';
         order.wait = 0;

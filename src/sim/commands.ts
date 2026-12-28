@@ -97,7 +97,7 @@ export const commands = {
     const menu = menuFor(world.mission.biome);
     const needs = def.requires && (menu.buildings.includes(def.requires) ? def.requires : menu.yard);
     if (needs && !world.hasBuilding(PLAYER, needs)) return `Needs ${BUILDINGS[needs].name.split(' ').pop()}`;
-    if (world.energy < def.cost) return 'Not enough energy';
+    if (world.money < def.cost) return 'Not enough credits';
     return null;
   },
 
@@ -120,7 +120,7 @@ export const commands = {
 
   placeBuilding(world: World, kind: BuildingKind, tx: number, ty: number): Building | null {
     if (commands.buildBlocker(world, kind) || !commands.checkPlacement(world, kind, tx, ty).ok) return null;
-    world.energy -= BUILDINGS[kind].cost;
+    world.money -= BUILDINGS[kind].cost;
     const building = world.addBuilding(kind, PLAYER, tx, ty, 0);
     // Anything already driving through the new footprint must find another way.
     for (const u of world.units()) if (u.path.length) world.setPath(u, u.path[u.path.length - 1]);
@@ -148,13 +148,13 @@ export const commands = {
     if (factory.queue.length >= RULES.maxQueue) return 'Queue full';
     const queued = world.buildings(PLAYER).reduce((n, b) => n + b.queue.length, 0);
     if (world.units(PLAYER).length + queued >= RULES.unitCap) return 'Unit limit reached';
-    if (world.energy < UNITS[kind].cost) return 'Not enough energy';
+    if (world.money < UNITS[kind].cost) return 'Not enough credits';
     return null;
   },
 
   queueUnit(world: World, kind: UnitKind): boolean {
     if (commands.unitBlocker(world, kind)) return false;
-    world.energy -= UNITS[kind].cost;
+    world.money -= UNITS[kind].cost;
     commands.factoryFor(world, kind)!.queue.push({ kind, progress: 0 });
     return true;
   },
@@ -165,10 +165,18 @@ export const commands = {
       const i = b.queue.map((q) => q.kind).lastIndexOf(kind);
       if (i < 0) continue;
       b.queue.splice(i, 1);
-      world.energy += UNITS[kind].cost;
+      world.money += UNITS[kind].cost;
       return true;
     }
     return false;
+  },
+
+  /** Buys a pack of ammunition. */
+  buyAmmo(world: World): boolean {
+    if (world.status !== 'playing' || world.money < RULES.ammoPrice) return false;
+    world.money -= RULES.ammoPrice;
+    world.supply.ammo += RULES.ammoPack;
+    return true;
   },
 
   setRally(world: World, id: number, target: Vec): void {
@@ -180,8 +188,8 @@ export const commands = {
   sell(world: World, id: number): void {
     const b = ownBuilding(world, id);
     if (!b || b.kind === 'hq') return;
-    world.energy += Math.round(b.def.cost * (b.progress < 1 ? 1 : RULES.sellRefund));
-    for (const job of b.queue) world.energy += UNITS[job.kind].cost;
+    world.money += Math.round(b.def.cost * (b.progress < 1 ? 1 : RULES.sellRefund));
+    for (const job of b.queue) world.money += UNITS[job.kind].cost;
     world.remove(b);
   },
 };

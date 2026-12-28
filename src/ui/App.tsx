@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
+import { LOW_AMMO } from '../app/GameClient';
 import type { GameClient, Quality, RadioMessage } from '../app/GameClient';
 import { BUILDINGS, ENEMY, menuFor, PLAYER, RULES, UNITS } from '../config/definitions';
 import type { Owner, BuildingKind, UnitKind } from '../config/definitions';
@@ -24,6 +25,7 @@ export function App({ client }: { client: GameClient }) {
           {client.paused && <em>Paused</em>}
         </header>
         <Objectives client={client} />
+        <SideJob client={client} />
         <Radio messages={client.radio} />
       </aside>
       {client.world.status !== 'playing' && <Outcome client={client} />}
@@ -64,6 +66,20 @@ function Objectives({ client }: { client: GameClient }) {
         {mission.protect?.map((name) => <li key={name} className="keep">Protect {name.replace(/^The /, 'the ')}</li>)}
       </ol>
       <p className="tally"><b className="ours">{count(PLAYER)}</b> units, <b className="theirs">{count(ENEMY)}</b> enemies in sight</p>
+    </section>
+  );
+}
+
+/** Optional work that pays in credits and ammunition. */
+function SideJob({ client }: { client: GameClient }) {
+  const { supply, status } = client.world;
+  const { job } = supply;
+  if (!job || status !== 'playing') return null;
+  return (
+    <section className="panel job" aria-label="Side job">
+      <h2>Side job</h2>
+      <p>{job.text}{job.need > 1 && <b>{`${job.have.toLocaleString('en')}/${job.need.toLocaleString('en')}`}</b>}</p>
+      <p className="pay">Pays ${job.money} and {job.ammo} rounds</p>
     </section>
   );
 }
@@ -113,12 +129,18 @@ function Resources({ client }: { client: GameClient }) {
   const { world } = client;
   const units = world.units(PLAYER);
   const workers = units.filter((u) => u.def.capacity).length;
+  const { ammo } = world.supply;
+  const short = world.money < RULES.ammoPrice;
   return (
-    <dl className="panel resources">
-      <div><dt>Energy</dt><dd className="energy">{Math.floor(world.energy).toLocaleString('en')}</dd></div>
-      <div><dt>Harvesters</dt><dd>{workers}</dd></div>
-      <div><dt>Units</dt><dd>{units.length}/{RULES.unitCap}</dd></div>
-    </dl>
+    <section className="panel resources" aria-label="Supplies">
+      <dl>
+        <div><dt>Credits</dt><dd className="money">${Math.floor(world.money).toLocaleString('en')}</dd></div>
+        <div title={`Earned in the last minute, with ${workers} harvesting`}><dt>Per min</dt><dd>+${Math.round(world.supply.perMinute()).toLocaleString('en')}</dd></div>
+        <div className={ammo < LOW_AMMO ? 'low' : ''}><dt>Ammo</dt><dd>{Math.floor(ammo).toLocaleString('en')}</dd></div>
+        <div><dt>Units</dt><dd>{units.length}/{RULES.unitCap}</dd></div>
+      </dl>
+      <button className="action" aria-disabled={short} onClick={() => client.buyAmmo()}>Buy {RULES.ammoPack} rounds for ${RULES.ammoPrice} <kbd>B</kbd></button>
+    </section>
   );
 }
 
@@ -139,7 +161,7 @@ function BuildMenu({ client }: { client: GameClient }) {
             <button key={kind} className="card" disabled={!!why} aria-pressed={mode.type === 'place' && mode.kind === kind} title={`${def.description}${why ? ` ${why}.` : ''}`} onClick={() => client.build(kind)}>
               <img src={icons[kind]} alt="" />
               <b>{SHORT[kind] ?? def.name.split(' ').pop()}</b>
-              <span>{why?.startsWith('Needs') ? why : def.cost}</span>
+              <span>{why?.startsWith('Needs') ? why : `$${def.cost}`}</span>
             </button>
           );
         })}
@@ -166,7 +188,7 @@ function BuildMenu({ client }: { client: GameClient }) {
             >
               <img src={icons[kind]} alt="" />
               <b>{SHORT[kind] ?? def.name.split(' ')[0]}</b>
-              <span>{why?.startsWith('Needs') ? why : def.cost}</span>
+              <span>{why?.startsWith('Needs') ? why : `$${def.cost}`}</span>
               {queued.length > 0 && <i>{queued.length}</i>}
             </button>
           );
@@ -195,7 +217,7 @@ function Selection({ client }: { client: GameClient }) {
         )}
         {units.length > 0 && <button className="action" onClick={() => client.stop()}>Stop <kbd>X</kbd></button>}
         {building && !building.name && building.kind !== 'hq' && (
-          <button className="action" onClick={() => client.sell(building.id)}>Sell for {Math.round(building.def.cost * (building.progress < 1 ? 1 : RULES.sellRefund))}</button>
+          <button className="action" onClick={() => client.sell(building.id)}>Sell for ${Math.round(building.def.cost * (building.progress < 1 ? 1 : RULES.sellRefund))}</button>
         )}
       </div>
     </section>
@@ -212,7 +234,7 @@ function status(e: Entity): string {
     const load = `${Math.floor(e.ammo)} of ${e.def.ammo} ${e.kind === 'bomber' ? 'bombs' : 'missiles'}`;
     return e.landed ? `On the ground, ${load} loaded` : `In the air, ${load} left`;
   }
-  if (e.owner === PLAYER && e.def.capacity) return `Carrying ${Math.floor(e.cargo)} of ${e.def.capacity} energy`;
+  if (e.owner === PLAYER && e.def.capacity) return `Carrying $${Math.floor(e.cargo)} of crystal, room for $${e.def.capacity}`;
   return e.def.description;
 }
 

@@ -14,6 +14,8 @@ import { ArmyView } from './ArmyView';
 import { BattleView } from './BattleView';
 import { BIOMES } from './biomes';
 import { CameraRig } from './CameraRig';
+import { Crates } from './Crates';
+import { Floats } from './Floats';
 import { Overlay } from './Overlay';
 import { Picker } from './Picker';
 import { Shroud } from './Shroud';
@@ -27,6 +29,7 @@ import { TerrainView } from './terrain/TerrainView';
 const OURS = new THREE.Color(0.12, 0.62, 1);
 const THEIRS = new THREE.Color(1, 0.14, 0.05);
 const GOAL = new THREE.Color(1, 0.55, 0.12);
+const EARN = new THREE.Color(0.35, 0.9, 0.35);
 const HEALTHY = new THREE.Color(0.3, 0.75, 0.28);
 const WORN = new THREE.Color(0.95, 0.6, 0.1);
 const MARKER_LIFE = 0.9;
@@ -61,6 +64,8 @@ export class GroundRenderer {
   private army!: ArmyView;
   private battle!: BattleView;
   private overlay = new Overlay();
+  private crates!: Crates;
+  private floats: Floats;
   private shroud = new Shroud();
   private textures!: GroundTextures;
   private skies = new Map<Biome, Sky>();
@@ -86,6 +91,7 @@ export class GroundRenderer {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.canvas = this.renderer.domElement;
     container.append(this.canvas);
+    this.floats = new Floats(container);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -121,7 +127,8 @@ export class GroundRenderer {
         this.army = new ArmyView(this.client, this.shroud);
         this.battle = new BattleView(this.army, this.client);
         this.picker = new Picker(this.rig.camera, this.size, this.army, this.client);
-        this.scene.add(this.army.group, this.battle.group);
+        this.crates = new Crates(this.shroud);
+        this.scene.add(this.army.group, this.battle.group, this.crates.group);
       }],
       ['Photographing the motor pool', () => this.drawIcons()],
       ['Deploying to Aurelia', () => this.bind()],
@@ -188,6 +195,13 @@ export class GroundRenderer {
     this.picker.field = this.field;
     this.shroud.bind(world.vision[PLAYER], world.map.size);
     this.markers = [];
+    this.floats.clear();
+    world.events.on('earned', ({ x, y, money, ammo, why }) => {
+      if (why === 'job' || !this.client.watches(x, y)) return;
+      const at = this.toWorld({ x, y });
+      at.y += 5;
+      this.floats.add(money ? `+$${money}` : `+${ammo} rounds`, money ? 'money' : 'ammo', at);
+    });
   }
 
   frame(dt: number): void {
@@ -209,7 +223,9 @@ export class GroundRenderer {
     }
     this.shroud.update(dt, client.fogged);
     this.updateSun();
+    this.crates.update(client.world.supply.crates.filter((c) => client.reveals(c)), this.field, this.time, client.world.mission.biome === 'sea');
     this.updateOverlay(dt);
+    this.floats.update(simDt, client.screen === 'play' && !client.hudHidden, (p) => this.picker.project(p));
     this.composer.render();
     this.adaptResolution(dt);
   }
@@ -291,6 +307,16 @@ export class GroundRenderer {
       if (goal && client.world.status === 'playing') {
         const g = this.toWorld(goal);
         overlay.ring(g.setY(g.y + 0.6), 40 + Math.sin(performance.now() / 420) * 2, GOAL, 0.6, [0, 0], 0.04);
+      }
+      for (const c of client.world.supply.crates) {
+        if (!client.reveals(c)) continue;
+        const g = this.toWorld(c);
+        overlay.ring(g.setY(g.y + 0.5), 4.2 + Math.sin(performance.now() / 300 + c.id) * 0.4, EARN, 0.55, this.slope(c.x, c.y), 0.06);
+      }
+      const errand = client.world.supply.job?.place;
+      if (errand && client.world.status === 'playing') {
+        const g = this.toWorld(errand);
+        overlay.ring(g.setY(g.y + 0.6), 44, EARN, 0.5, [0, 0], 0.04);
       }
       this.updatePlacement();
     }

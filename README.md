@@ -1,10 +1,10 @@
 # Project Dominion
 
-An original science-fiction real-time strategy game for the browser, fought on the ground. Harvest energy
-crystal, build a base, raise an army and take a battlefield 1.3 km across. **The Cinder War** is a story
+An original science-fiction real-time strategy game for the browser, fought on the ground. Harvest crystal
+for money, build a base, raise an army and take a battlefield 1.3 km across. **The Cinder War** is a story
 campaign of eleven missions on three worlds: green Aurelia, volcanic Cinder and frozen Hale, one of them on the
-open sea and one on the sea floor under Hale's ice. **Open battle** puts two bases and about two hundred units on one field from the first
-minute. **Sea battle** does the same with warships among islands, and **Underwater battle** with submarines. There is no multiplayer yet.
+open sea and one on the sea floor under Hale's ice. **Open battle** puts two bases and about two hundred units on one
+field from the first minute. **Sea battle** does the same with warships among islands, and **Underwater battle** with submarines. There is no multiplayer yet.
 
 - **Soldiers**: rifle squads, rocket squads that can also hit aircraft, and medics who heal the squads around them.
 - **Aircraft**: jets and bombers fly from an airfield with four pads, attack, and return to rearm. Flak guns,
@@ -42,6 +42,7 @@ Open http://localhost:5173 in Chrome, Safari or Edge.
 | Right-click | Move, attack, harvest, or set where a factory's units gather |
 | `T` then click | Attack-move: fight everything on the way |
 | `X` | Stop |
+| `B` | Buy 500 rounds of ammunition for $300 |
 | `G`, `J` | Select the whole army, select all aircraft |
 | `Shift` + `1`-`9`, then `1`-`9` | Save a group, select it (again to go to it) |
 | `W` `A` `S` `D`, arrows, middle-drag | Pan |
@@ -51,6 +52,15 @@ Open http://localhost:5173 in Chrome, Safari or Edge.
 | Map: click, right-click | Look there, send the selection there |
 | Build panel: click, Shift-click, right-click | Queue one, queue five, cancel one |
 | `P`, `H`, `M`, `Esc` | Pause, hide the HUD, mute, cancel or clear selection |
+
+## Money and ammunition
+
+- **Harvesting pays.** Each full load of crystal brings in $400, shown as it is unloaded. The panel on the right shows
+  your credits and what you earned in the last minute.
+- **Shooting uses ammunition** from one shared stock. Press `B` or the button to buy more. With none left, your units
+  still fire, but three times slower.
+- **Other ways to earn:** bounties for everything you destroy, supply crates hidden on the field, ammunition in the
+  wrecks of enemy vehicles, and side jobs that pay both credits and rounds.
 
 ## Architecture
 

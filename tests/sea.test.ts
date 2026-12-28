@@ -13,7 +13,7 @@ describe('at sea', () => {
   });
 
   it('builds ships and submarines but no tanks', () => {
-    world.energy = 1e5;
+    world.money = 1e5;
     for (const kind of ['cutter', 'destroyer', 'cruiser', 'battleship', 'barracuda', 'barge'] as const) expect(commands.queueUnit(world, kind), kind).toBe(true);
     expect(commands.unitBlocker(world, 'tank')).toMatch(/Needs/);
     run(world, 80);
@@ -21,7 +21,7 @@ describe('at sea', () => {
   });
 
   it('asks for a shipyard where dry land would ask for a barracks', () => {
-    world.energy = 1e5;
+    world.money = 1e5;
     expect(commands.buildBlocker(world, 'turret')).toBeNull();
     for (const b of world.buildings(PLAYER)) if (b.kind === 'shipyard') world.remove(b);
     expect(commands.buildBlocker(world, 'turret')).toBe('Needs Shipyard');
@@ -78,10 +78,10 @@ describe('at sea', () => {
     for (const a of fleet) for (const b of fleet) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(2);
   });
 
-  it('barges bring in energy', () => {
+  it('barges bring in money', () => {
     world.startHarvesting(world.addUnit('barge', PLAYER, world.places.home.x + 5, world.places.home.y + 3));
-    const before = world.energy;
+    const before = world.money;
     run(world, 60);
-    expect(world.energy).toBeGreaterThan(before);
+    expect(world.money).toBeGreaterThan(before);
   });
 });

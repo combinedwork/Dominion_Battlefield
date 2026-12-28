@@ -167,6 +167,7 @@ export class InputController {
     switch (e.code) {
       case 'KeyG': return client.select(client.army().map((u) => u.id));
       case 'KeyJ': return client.select(client.wing().map((u) => u.id));
+      case 'KeyB': return client.buyAmmo();
       case 'KeyT': return client.selectedUnits().length ? client.set('mode', { type: 'attackMove' }) : undefined;
       case 'KeyX': return client.stop();
       case 'KeyF': return client.focusSelection();
