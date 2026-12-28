@@ -16,7 +16,7 @@ export function Sound({ client, className }: { client: GameClient; className?: s
   );
   return (
     <div className="sound">
-      <button className={className} aria-expanded={open} onClick={() => setOpen(!open)}>{sound.muted ? 'Sound off' : 'Sound'}</button>
+      <button className={className} aria-expanded={open} onClick={() => setOpen(!open)}>{sound.muted ? 'Sound off' : client.audible ? 'Sound' : 'Turn on sound'}</button>
       {open && (
         // Arrow keys belong to the sliders here, not to the camera.
         <div className="panel levels" role="group" aria-label="Sound levels" onKeyDown={(e) => e.stopPropagation()}>

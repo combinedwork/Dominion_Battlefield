@@ -1,6 +1,6 @@
 /**
  * The score, as data. One eight-bar theme in D minor runs through everything: bare on bells for the title,
- * absent on patrol, full on horns in battle, and turned to major for victory.
+ * soft on patrol, full on horns in battle, and turned to major for victory.
  */
 export type Mood = 'title' | 'patrol' | 'battle' | 'victory' | 'defeat';
 export type Instrument = 'pad' | 'bass' | 'strings' | 'horn' | 'bell' | 'drum' | 'tick';
@@ -48,7 +48,9 @@ export function composeBar(mood: Mood, index: number, heat: number): Note[] {
     case 'title':
     case 'patrol':
       notes.push(...pad(chord, 0.55), { instrument: 'bass', midi: root, beat: 0, beats: 4, gain: 0.5 });
-      if (mood === 'title' && round % 2 === 0) notes.push(...theme('bell', bar, 0.5, 1));
+      if (round % 2 === 0) notes.push(...theme('bell', bar, mood === 'title' ? 0.5 : 0.4, 1));
+      // A slow pulse, so the quiet still moves forward.
+      if (mood === 'patrol') for (const beat of [0, 1.5, 2.5]) notes.push({ instrument: 'strings', midi: root + 12, beat, beats: 0.4, gain: beat ? 0.16 : 0.24 });
       // Sparse falling bells between statements of the theme.
       else for (let i = 0; i < 3; i++) notes.push({ instrument: 'bell', midi: D + 24 + chord[(2 - i + round) % 3], beat: 0.5 + i * (bar % 2 ? 1 : 1.5), beats: 2, gain: 0.26 - i * 0.05 });
       if (mood === 'title' && round % 4 === 3) notes.push(...theme('horn', bar, 0.3));

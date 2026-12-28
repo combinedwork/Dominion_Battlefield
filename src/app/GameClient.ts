@@ -59,6 +59,8 @@ export class GameClient {
   /** For the next battle; the one under way keeps the level it began with. */
   difficulty = loadDifficulty();
   sound = loadSound();
+  /** Whether the browser is letting sound through. It waits for a click first. */
+  audible = false;
   radio: RadioMessage[] = [];
   /** Where the base was last hit, for the map and the space bar. */
   alarm: (Vec & { time: number }) | null = null;
@@ -327,7 +329,7 @@ export class GameClient {
     this.changed();
   }
 
-  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox' | 'mode' | 'fit'>(key: K, value: this[K]): void {
+  set<K extends 'hovered' | 'paused' | 'hudHidden' | 'quality' | 'dragBox' | 'mode' | 'fit' | 'audible'>(key: K, value: this[K]): void {
     if (this[key] === value) return;
     this[key] = value;
     this.changed();

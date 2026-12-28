@@ -15,6 +15,9 @@ const pitch = (owner: Owner): number => (owner === PLAYER ? 1 : 0.76);
 /** Recent nearby damage that brings the music to full heat. */
 const FIERCE = 2600;
 
+/** Seconds without progress after which the sound is started afresh. */
+const FROZEN = 1;
+
 interface Point { x: number; y: number; z: number }
 
 /** Decides what should be heard: turns simulation events and screens into effects and music. */
@@ -24,17 +27,23 @@ export class AudioDirector {
   private fury = 0;
   private fighting = 0;
   private selected = '';
+  /** The audio clock when last looked at, when it last moved, and for how many seconds it has stood still. */
+  private clock = 0;
+  private moved = 0;
+  private frozen = 0;
 
   constructor(private client: GameClient, private camera: PerspectiveCamera, private buffers: Buffers) {
-    // Browsers only allow sound after the first click or key press.
+    // Browsers only allow sound after the first click or key press, and Safari may take it away again at any time.
     const unlock = (): void => {
-      if (!this.ctx) this.start();
-      if (this.ctx!.state === 'suspended' && !document.hidden) void this.ctx!.resume();
+      if (document.hidden) return;
+      if (!this.ctx || this.ctx.state === 'closed' || this.frozen > FROZEN) this.start();
+      if (this.ctx!.state !== 'running') this.wake();
     };
-    for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, unlock, { capture: true });
+    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown'] as const) window.addEventListener(type, unlock, { capture: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      void (document.hidden ? this.ctx.suspend() : this.ctx.resume());
+      if (document.hidden) this.ctx.suspend().catch(() => {});
+      else this.wake();
     });
     document.addEventListener('click', (e) => {
       if (e.target instanceof Element && e.target.closest('button')) this.mixer?.stage.play('click');
@@ -46,13 +55,22 @@ export class AudioDirector {
       if (now && now !== this.selected) this.play('select');
       this.selected = now;
     });
+    client.subscribe(() => this.applyVolume());
     this.listen(client.world);
   }
 
   /** Once per frame, after the camera has moved. */
   update(dt: number, zoom: number): void {
     const { client, mixer, ctx } = this;
-    if (!mixer || !ctx || ctx.state !== 'running') return;
+    // The clock can stop while the state still says it is running, after sleep or a change of headphones.
+    const time = ctx?.currentTime ?? 0;
+    const now = performance.now() / 1000;
+    if (ctx?.state !== 'running' || time !== this.clock) this.moved = now;
+    this.clock = time;
+    this.frozen = now - this.moved;
+    const audible = ctx?.state === 'running' && this.frozen < FROZEN;
+    if (audible !== client.audible) client.set('audible', audible);
+    if (!mixer || !ctx || !audible) return;
     const { stage, score } = mixer;
     const e = this.camera.matrixWorld.elements;
     stage.listener = { position: this.camera.position, right: { x: e[0], y: e[1], z: e[2] }, zoom };
@@ -79,10 +97,16 @@ export class AudioDirector {
   }
 
   private start(): void {
+    this.ctx?.close().catch(() => {});
+    this.frozen = 0;
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.mixer = createMixer(this.ctx, this.buffers);
     this.applyVolume();
-    this.client.subscribe(() => this.applyVolume());
+  }
+
+  /** Asks for sound again. Refused outside a click or key press, in which case the next one asks once more. */
+  private wake(): void {
+    this.ctx?.resume().catch(() => {});
   }
 
   private applyVolume(): void {
