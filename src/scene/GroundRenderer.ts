@@ -17,6 +17,7 @@ import { BIOMES } from './biomes';
 import { CameraRig } from './CameraRig';
 import { Overlay } from './Overlay';
 import { Picker } from './Picker';
+import { Shroud } from './Shroud';
 import { Sky, sunDirection } from './sky/Sky';
 import { Heightfield, TILE } from './terrain/Heightfield';
 import { createGroundTextures } from './terrain/noiseTexture';
@@ -61,6 +62,7 @@ export class GroundRenderer {
   private army!: ArmyView;
   private battle!: BattleView;
   private overlay = new Overlay();
+  private shroud = new Shroud();
   private textures!: GroundTextures;
   private skies = new Map<Biome, Sky>();
   private sky!: Sky;
@@ -112,11 +114,14 @@ export class GroundRenderer {
   /** Builds models and the first battlefield, yielding between steps so the loading screen can update. */
   async load(progress: (label: string, fraction: number) => void): Promise<void> {
     const steps: [string, () => void][] = [
-      ['Surveying the ground', () => (this.textures = createGroundTextures())],
+      ['Surveying the ground', () => {
+        this.textures = createGroundTextures();
+        this.shroud.noise = this.textures.noise;
+      }],
       ['Assembling vehicles', () => {
-        this.army = new ArmyView();
-        this.battle = new BattleView(this.army);
-        this.picker = new Picker(this.rig.camera, this.size, this.army);
+        this.army = new ArmyView(this.client, this.shroud);
+        this.battle = new BattleView(this.army, this.client);
+        this.picker = new Picker(this.rig.camera, this.size, this.army, this.client);
         this.scene.add(this.army.group, this.battle.group);
       }],
       ['Photographing the motor pool', () => this.drawIcons()],
@@ -152,8 +157,8 @@ export class GroundRenderer {
         this.scene.remove(old.group);
         old.dispose();
       }
-      this.terrain = new TerrainView(this.field, biome, this.textures);
-      this.props = new Props(this.field, biome, seed);
+      this.terrain = new TerrainView(this.field, biome, this.textures, this.shroud);
+      this.props = new Props(this.field, biome, seed, this.shroud);
       this.scene.add(this.terrain.group, this.props.group);
 
       if (this.sky) this.scene.remove(this.sky.group);
@@ -176,13 +181,13 @@ export class GroundRenderer {
       this.scene.remove(this.crystals.mesh);
       this.crystals.dispose();
     }
-    this.crystals = new Crystals(this.field);
+    this.crystals = new Crystals(this.field, this.shroud);
     this.scene.add(this.crystals.mesh);
     this.army.bind(world, this.field);
     this.battle.bind(world, this.field, look);
     this.rig.bind(this.field);
     this.picker.field = this.field;
-    this.picker.entities = world.entities;
+    this.shroud.bind(world.vision[PLAYER], world.map.size);
     this.markers = [];
   }
 
@@ -203,6 +208,7 @@ export class GroundRenderer {
       this.sinceCrystals = 0;
       this.crystals!.update();
     }
+    this.shroud.update(dt, client.fogged);
     this.updateSun();
     this.updateOverlay(dt);
     this.composer.render();
@@ -259,6 +265,7 @@ export class GroundRenderer {
       const p = new THREE.Vector3();
       const high = THREE.MathUtils.smoothstep(rig.distance, 260, 380);
       for (const e of client.world.entities.values()) {
+        if (!client.knows(e)) continue;
         const selected = client.selection.has(e.id);
         const colour = e.owner === PLAYER ? OURS : THEIRS;
         const radius = e.type === 'unit' ? e.def.radius * TILE * 1.25 + 0.6 : Math.max(e.def.w, e.def.h) * TILE * 0.62;

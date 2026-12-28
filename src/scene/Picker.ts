@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameClient } from '../app/GameClient';
 import type { Vec } from '../core/vec';
 import type { Entity } from '../sim/entities';
 import type { ArmyView } from './ArmyView';
@@ -9,9 +10,8 @@ import type { Heightfield } from './terrain/Heightfield';
 export class Picker {
   private caster = new THREE.Raycaster();
   field!: Heightfield;
-  entities!: ReadonlyMap<number, Entity>;
 
-  constructor(private camera: THREE.PerspectiveCamera, private size: { width: number; height: number }, private army: ArmyView) {}
+  constructor(private camera: THREE.PerspectiveCamera, private size: { width: number; height: number }, private army: ArmyView, private client: GameClient) {}
 
   private ray(x: number, y: number): THREE.Ray {
     this.caster.setFromCamera(new THREE.Vector2((x / this.size.width) * 2 - 1, 1 - (y / this.size.height) * 2), this.camera);
@@ -31,7 +31,8 @@ export class Picker {
     const centre = new THREE.Vector3();
     let best = 0;
     let bestScore = Infinity;
-    for (const e of this.entities.values()) {
+    for (const e of this.client.world.entities.values()) {
+      if (!this.client.knows(e)) continue;
       const height = this.army.designs[e.kind].height;
       this.army.position(e, 1, centre);
       let score: number;
@@ -62,7 +63,7 @@ export class Picker {
   /** Units of one side whose middle is inside the box. */
   pickBox(x0: number, y0: number, x1: number, y1: number): Entity[] {
     const p = new THREE.Vector3();
-    return [...this.entities.values()].filter((e) => {
+    return [...this.client.world.entities.values()].filter((e) => {
       if (e.type !== 'unit') return false;
       const s = this.project(this.army.position(e, 1, p));
       return s.z < 1 && s.x > Math.min(x0, x1) && s.x < Math.max(x0, x1) && s.y > Math.min(y0, y1) && s.y < Math.max(y0, y1);

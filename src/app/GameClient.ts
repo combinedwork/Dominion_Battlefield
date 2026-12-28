@@ -79,6 +79,21 @@ export class GameClient {
     return !this.paused && this.screen !== 'campaign';
   }
 
+  /** True while the player only sees what their units see. Menus and the end of a battle show everything. */
+  get fogged(): boolean {
+    return this.screen === 'play' && this.world.status === 'playing';
+  }
+
+  /** Whether the player may know about something: it is in sight, or a structure found earlier. */
+  knows(e: Entity): boolean {
+    return !this.fogged || this.world.vision[PLAYER].knows(e);
+  }
+
+  /** Whether the player can watch what happens at a point. */
+  watches(x: number, y: number): boolean {
+    return !this.fogged || this.world.vision[PLAYER].at(x, y);
+  }
+
   /** A mission opens once the one before it is done. */
   unlocked(index: number): boolean {
     return index === 0 || this.done.has(CAMPAIGN[index - 1].id);
@@ -130,6 +145,7 @@ export class GameClient {
     this.sinceRefresh += seconds;
     if (this.sinceRefresh > 0.2) {
       this.sinceRefresh = 0;
+      for (const e of this.selected()) if (!this.knows(e)) this.selection.delete(e.id);
       this.radio = this.radio.filter((r) => r.until > this.world.time);
       this.changed();
     }

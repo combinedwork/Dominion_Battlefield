@@ -55,7 +55,7 @@ export const commands = {
 
   attack(world: World, ids: Iterable<number>, targetId: number): void {
     const target = world.entities.get(targetId);
-    if (!target || target.owner === PLAYER) return;
+    if (!target || target.owner === PLAYER || !world.vision[PLAYER].knows(target)) return;
     for (const u of ownUnits(world, ids)) {
       if (!u.def.weapon) continue;
       u.order = { type: 'attack', targetId };

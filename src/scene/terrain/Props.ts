@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { fbm, hash2 } from '../../core/noise';
 import { Terrain } from '../../sim/GameMap';
 import type { Biome } from '../../sim/GameMap';
+import type { Shroud } from '../Shroud';
 import { TILE } from './Heightfield';
 import type { Heightfield } from './Heightfield';
 
@@ -88,7 +89,8 @@ export class Props {
   private near: THREE.Object3D[] = [];
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
 
-  constructor(field: Heightfield, biome: Biome, seed: number) {
+  constructor(field: Heightfield, biome: Biome, seed: number, shroud: Shroud) {
+    shroud.cover(this.material);
     const { map } = field;
     const shapes = SHAPES[biome];
     const stone = part(new THREE.DodecahedronGeometry(1, 0).scale(1.1, 0.75, 0.9), shapes.stone, 0.45, 3);
@@ -161,12 +163,12 @@ export class Crystals {
   private tiles: number[] = [];
   private shown: Float32Array;
 
-  constructor(private field: Heightfield) {
+  constructor(private field: Heightfield, shroud: Shroud) {
     const { map } = field;
     map.crystalsMax.forEach((c, i) => c > 0 && this.tiles.push(i));
     const shards = [[0, 0, 1.05, 5.4, 0.08], [1.7, 0.7, 0.75, 3.7, -0.4], [-1.4, 1.1, 0.7, 3.3, 0.42], [0.4, -1.8, 0.65, 2.9, 0.2], [-1.3, -1.1, 0.55, 2.4, 0.5]];
     const g = merge(...shards.map(([x, z, r, h, lean], i) => part(new THREE.CylinderGeometry(0.02, r, h, 5).rotateZ(lean).translate(x, h * 0.42, z), 0x2fb89c, 0, i)));
-    this.mesh = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x0d8f78, emissiveIntensity: 0.55, flatShading: true }), Math.max(1, this.tiles.length));
+    this.mesh = new THREE.InstancedMesh(g, shroud.cover(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.15, emissive: 0x0d8f78, emissiveIntensity: 0.55, flatShading: true })), Math.max(1, this.tiles.length));
     this.mesh.castShadow = true;
     this.shown = new Float32Array(this.tiles.length).fill(-1);
     this.update();

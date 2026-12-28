@@ -60,6 +60,7 @@ export const CAMPAIGN: Mission[] = [
     radio: [
       { cue: { at: 1 }, speaker: MARSH, text: 'Press G to select everyone, then right-click the ground to move. The relay is marked on your map.' },
       { cue: { at: 14 }, speaker: 'Scout One', text: 'Vehicles in the pass ahead. Those hulls are not in any registry.' },
+      { cue: { at: 27 }, speaker: MARSH, text: 'You only see what your units see. Send the scouts ahead, they see furthest.' },
       { cue: { after: 0 }, speaker: MARSH, text: 'The relay has been cut out of its housing. More contacts coming down the north-east road. Hold that station.' },
       { cue: { at: 101 }, speaker: 'Scout One', text: 'Second group on the east road. These ones brought armour.' },
       { cue: { at: 151 }, speaker: 'Scout One', text: 'And a third from the north. I think this is all of them.' },

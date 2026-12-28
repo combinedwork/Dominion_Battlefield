@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameClient } from '../app/GameClient';
 import type { Owner } from '../config/definitions';
 import type { Entity, Projectile } from '../sim/entities';
 import type { World } from '../sim/World';
@@ -49,7 +50,7 @@ export class BattleView {
   private dust = new THREE.Color();
   private camera = new THREE.Vector3();
 
-  constructor(private army: ArmyView) {
+  constructor(private army: ArmyView, private client: GameClient) {
     this.scorch = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
@@ -83,6 +84,7 @@ export class BattleView {
 
     world.events.on('shot', ({ projectile: p, source }) => this.fire(p, source));
     world.events.on('impact', ({ x, y, style, splash, owner }) => {
+      if (!this.client.watches(x, y)) return;
       const at = this.point(x, y, 1.2);
       if (style === 'arc') this.explode(at, 7, true);
       else if (style === 'lance') this.explode(at, 5.5, true);
@@ -91,6 +93,7 @@ export class BattleView {
       if (splash) this.burn(x, y, splash * TILE * 0.8);
     });
     world.events.on('destroyed', ({ entity: e }) => {
+      if (!this.client.watches(e.x, e.y)) return;
       if (e.type === 'unit' && e.def.armour === 'soft') {
         for (let i = 0; i < 4; i++) this.puff(this.point(e.x, e.y, 0.8), Puff.Dust, 1.1, 0.6, 3.2, this.dust, 3);
         return;
@@ -148,12 +151,13 @@ export class BattleView {
   private fire(p: Projectile, source: Entity): void {
     const from = this.army.muzzle(source);
     this.shots.set(p.id, { y0: from.y, from });
-    if (p.style === 'lance') {
+    const watched = this.client.watches(source.x, source.y);
+    if (p.style === 'lance' && (watched || this.client.watches(p.tx, p.ty))) {
       const target = this.world.entities.get(p.targetId);
       this.beams.push({ from, to: this.point(p.tx, p.ty, target?.type === 'building' ? 5 : 1.5), age: 0, colour: LIGHT[p.owner] });
-      this.flash(from, 90, 0.3, 0xff7040);
+      if (watched) this.flash(from, 90, 0.3, 0xff7040);
     }
-    if (this.far(from)) return;
+    if (!watched || this.far(from)) return;
     const big = p.style === 'shell' || p.style === 'arc';
     this.puff(from, Puff.Flash, big ? 0.14 : 0.07, big ? 2.2 : 0.6, big ? 3.4 : 1.1, p.style === 'bolt' ? LIGHT[p.owner] : SHELL);
     if (!big) return;
@@ -178,6 +182,8 @@ export class BattleView {
       };
       const x = p.prevX + (p.x - p.prevX) * alpha;
       const y = p.prevY + (p.y - p.prevY) * alpha;
+      // Rounds from the fog appear as they come into sight.
+      if (!this.client.watches(x, y)) continue;
       const head = place(x, y);
       const back = { rifle: 0.35, bolt: 0.45, shell: 0.9, arc: 0.55, lance: 0 }[p.style];
       const dx = ((p.tx - p.fromX) / total) * back;
@@ -220,7 +226,7 @@ export class BattleView {
   private raiseDust(alpha: number): void {
     const p = new THREE.Vector3();
     for (const e of this.world.entities.values()) {
-      if (e.type !== 'unit' || Math.hypot(e.x - e.prevX, e.y - e.prevY) < 0.02 || Math.random() < 0.35) continue;
+      if (e.type !== 'unit' || Math.hypot(e.x - e.prevX, e.y - e.prevY) < 0.02 || Math.random() < 0.35 || !this.client.watches(e.x, e.y)) continue;
       this.army.position(e, alpha, p);
       if (p.distanceTo(this.camera) > 330) continue;
       const soft = e.def.armour === 'soft';
@@ -238,7 +244,7 @@ export class BattleView {
       const health = e.hp / e.maxHp;
       const mining = e.type === 'unit' && e.order.type === 'harvest' && e.order.phase === 'gather';
       const building = e.type === 'building' && e.progress < 1;
-      if (health > 0.5 && !mining && !building) continue;
+      if ((health > 0.5 && !mining && !building) || !this.client.watches(e.x, e.y)) continue;
       this.army.position(e, alpha, p);
       if (p.distanceTo(this.camera) > FINE * 1.6) continue;
       if (mining) {

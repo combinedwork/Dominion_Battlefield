@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameClient } from '../app/GameClient';
 import type { BuildingKind, UnitKind } from '../config/definitions';
 import { lerp, lerpAngle } from '../core/math';
 import type { Entity } from '../sim/entities';
@@ -7,6 +8,7 @@ import { createArmourTextures } from './models/armourTextures';
 import { createStructures } from './models/structures';
 import { createVehicles } from './models/vehicles';
 import type { Design, Motion } from './models/vehicles';
+import type { Shroud } from './Shroud';
 import type { Heightfield } from './terrain/Heightfield';
 
 type Kind = UnitKind | BuildingKind;
@@ -46,11 +48,12 @@ export class ArmyView {
   private ghost: THREE.Mesh;
   private ghostMaterial = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.55, depthWrite: false, emissiveIntensity: 0.35 });
 
-  constructor() {
+  constructor(private client: GameClient, shroud: Shroud) {
     const t = createArmourTextures();
     const armour = { map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, vertexColors: true, metalness: 0.25 };
     this.solid = new THREE.MeshStandardMaterial(armour);
     this.structure = new THREE.MeshStandardMaterial({ ...armour, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.9 });
+    for (const m of [this.solid, this.structure, this.glow]) shroud.cover(m);
     this.designs = { ...createVehicles(), ...createStructures() };
     this.ghost = new THREE.Mesh(this.designs.hq.parts[0].model.solid, this.ghostMaterial);
     this.ghost.visible = false;
@@ -63,7 +66,7 @@ export class ArmyView {
     this.wrecks = [];
     this.gait.clear();
     world.events.on('destroyed', ({ entity: e }) => {
-      if (e.type === 'unit' && e.def.armour === 'soft') return;
+      if ((e.type === 'unit' && e.def.armour === 'soft') || !this.client.watches(e.x, e.y)) return;
       this.wrecks.push({ kind: e.kind, frame: this.frame(e, 1, new THREE.Matrix4()), aim: e.aim, heading: e.type === 'unit' ? e.heading : 0, age: 0, life: e.type === 'unit' ? WRECK_TIME : 9 });
     });
   }
@@ -72,6 +75,7 @@ export class ArmyView {
     for (const b of this.batches.values()) b.used = 0;
     const frame = new THREE.Matrix4();
     for (const e of this.world.entities.values()) {
+      if (!this.client.knows(e)) continue;
       let stride = 0;
       if (e.type === 'unit') {
         const moved = Math.hypot(e.x - e.prevX, e.y - e.prevY) > 0.004;

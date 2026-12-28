@@ -70,7 +70,7 @@ export class AudioDirector {
     if (client.running && client.screen === 'play') {
       const p = this.camera.position;
       for (const u of client.world.entities.values()) {
-        if (u.type !== 'unit' || u.def.armour === 'soft' || !u.path.length) continue;
+        if (u.type !== 'unit' || !client.knows(u) || u.def.armour === 'soft' || !u.path.length) continue;
         const at = this.point(u.x, u.y);
         near = Math.max(near, 1 - Math.hypot(at.x - p.x, p.y, at.z - p.z) / 130);
       }
@@ -109,12 +109,14 @@ export class AudioDirector {
   private listen(world: World): void {
     const { events } = world;
     this.fury = this.fighting = 0;
-    events.on('shot', ({ projectile: p }) => this.play(GUNS[p.style], { at: this.point(p.x, p.y), rate: pitch(p.owner) }));
+    events.on('shot', ({ projectile: p }) => this.client.watches(p.x, p.y) && this.play(GUNS[p.style], { at: this.point(p.x, p.y), rate: pitch(p.owner) }));
     events.on('impact', ({ x, y, style }) => {
+      if (!this.client.watches(x, y)) return;
       if (style === 'arc' || style === 'lance') this.play('pop', { at: this.point(x, y) });
       else if (style === 'shell') this.play('hit', { at: this.point(x, y) });
     });
     events.on('damaged', ({ entity, damage }) => {
+      if (!this.client.watches(entity.x, entity.y)) return;
       const at = this.point(entity.x, entity.y);
       const c = this.camera.position;
       this.fury += damage / (1 + (Math.hypot(at.x - c.x, at.y - c.y, at.z - c.z) / 420) ** 2);
@@ -122,7 +124,7 @@ export class AudioDirector {
       this.fighting = 14;
     });
     events.on('destroyed', ({ entity: e }) => {
-      if (e.type === 'unit' && e.def.armour === 'soft') return;
+      if ((e.type === 'unit' && e.def.armour === 'soft') || !this.client.watches(e.x, e.y)) return;
       const at = this.point(e.x, e.y);
       if (e.kind === 'colossus') this.play('groan', { at });
       this.play(e.type === 'building' || e.kind === 'colossus' ? 'boom' : 'blast', { at, rate: e.def.armour === 'light' ? 1.2 : 1 });

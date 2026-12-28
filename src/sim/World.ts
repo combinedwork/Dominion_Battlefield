@@ -12,6 +12,10 @@ import { updateCombat } from './systems/combat';
 import { updateConstruction } from './systems/construction';
 import { updateHarvest } from './systems/harvest';
 import { updateMovement } from './systems/movement';
+import { Vision } from './Vision';
+
+/** Steps between looks around. The sides take turns. */
+const LOOK_EVERY = 6;
 
 export interface WorldEvents {
   shot: { projectile: Projectile; source: Entity };
@@ -38,6 +42,7 @@ export class World {
   readonly places: Record<Place, Vec>;
   readonly paths: Pathfinder;
   readonly runner: MissionRunner;
+  readonly vision: Record<Owner, Vision>;
   projectiles: Projectile[] = [];
   energy: number;
   time = 0;
@@ -53,6 +58,9 @@ export class World {
     this.energy = mission.energy;
     this.runner = new MissionRunner(this, mission);
     this.runner.setup();
+    this.vision = { union: new Vision(this, 'union'), ascendancy: new Vision(this, 'ascendancy') };
+    this.vision.union.update();
+    this.vision.ascendancy.update();
   }
 
   /** Advances the simulation by one fixed step. */
@@ -68,6 +76,8 @@ export class World {
         e.prevHeading = e.heading;
       }
     }
+    if (this.tick % LOOK_EVERY === 0) this.vision.union.update();
+    else if (this.tick % LOOK_EVERY === LOOK_EVERY / 2) this.vision.ascendancy.update();
     updateConstruction(this, dt);
     updateHarvest(this, dt);
     updateCombat(this, dt);

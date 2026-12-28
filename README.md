@@ -69,6 +69,8 @@ tests/
 - Units and buildings are instanced per kind, so army size barely affects draw calls.
 - The score in `audio/score.ts` is data, written a bar at a time from the current mood and how fierce the
   fighting is. Browsers only allow sound after the first click or key press.
+- Fog of war lives in `sim/Vision.ts`, one per side, and binds both: nobody can target what their side does not
+  see. Structures are remembered once found. The scene, map, sound and clicks all ask `GameClient.knows`.
 - Quality "Auto" caps rendering at 1.5x pixel density and lowers it if the frame rate drops.
 
 An earlier version was fought between fleets in space. It is in the git history, up to commit `372c9ae`.

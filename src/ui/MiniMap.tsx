@@ -16,15 +16,22 @@ const TONES: Record<Biome, Record<number, Rgb>> = {
   ice: { [Terrain.Ground]: [148, 166, 182], [Terrain.Rock]: [62, 76, 94], [Terrain.Water]: [72, 118, 148], [Terrain.Plate]: [118, 122, 126] },
 };
 
-/** The land and what is left of its crystal, one pixel per tile. */
-function paintLand(world: World, canvas: HTMLCanvasElement): void {
-  const { map, mission } = world;
+/** Land nobody has looked at yet. */
+const UNKNOWN: Rgb = [11, 14, 18];
+
+/** The land and what is left of its crystal, one pixel per tile, as far as the player knows it. */
+function paintLand(client: GameClient, canvas: HTMLCanvasElement): void {
+  const { map, mission, vision } = client.world;
+  const { explored, visible } = vision[PLAYER];
+  const { fogged } = client;
   canvas.width = canvas.height = map.size;
   const g = canvas.getContext('2d')!;
   const image = g.createImageData(map.size, map.size);
   map.terrain.forEach((t, i) => {
-    const [r, gr, b] = map.crystals[i] > 0 ? [64, 224, 187] : TONES[mission.biome][t];
-    image.data.set([r, gr, b, 255], i * 4);
+    const known = !fogged || explored[i];
+    const light = fogged && known && !visible[i] ? 0.5 : 1;
+    const [r, gr, b] = !known ? UNKNOWN : map.crystals[i] > 0 ? [64, 224, 187] : TONES[mission.biome][t];
+    image.data.set([r * light, gr * light, b * light, 255], i * 4);
   });
   g.putImageData(image, 0, 0);
 }
@@ -40,19 +47,22 @@ export function MiniMap({ client }: { client: GameClient }) {
     const g = canvas.getContext('2d')!;
     const land = document.createElement('canvas');
     let painted = -Infinity;
+    let fogged = false;
     let world: World | null = null;
     let handle = 0;
     const draw = (): void => {
       handle = requestAnimationFrame(draw);
-      if (client.world !== world || client.world.time > painted + 2) {
+      if (client.world !== world || client.world.time > painted + 0.25 || client.fogged !== fogged) {
         world = client.world;
         painted = world.time;
-        paintLand(world, land);
+        fogged = client.fogged;
+        paintLand(client, land);
       }
       const k = SIZE / world.map.size;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
       g.drawImage(land, 0, 0, SIZE, SIZE);
       for (const e of world.entities.values()) {
+        if (!client.knows(e)) continue;
         g.fillStyle = e.owner === PLAYER ? '#6cd0ff' : '#ff5a3a';
         if (e.type === 'building') g.fillRect(e.tx * k, e.ty * k, e.def.w * k, e.def.h * k);
         else {

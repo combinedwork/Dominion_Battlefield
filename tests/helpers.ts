@@ -42,7 +42,7 @@ export function placeAnywhere(world: World, kind: BuildingKind): Building | null
   return null;
 }
 
-/** Plays a mission like a competent person: builds an economy, masses an army, then goes for the objective. */
+/** Plays a mission like a competent person, knowing only what its units have seen: builds an economy, masses an army, then goes for the objective. */
 export function play(mission: Mission, seconds = 1500): World {
   const world = new World(mission);
   let attacking = false;
@@ -105,9 +105,16 @@ function command(world: World, attacking: boolean): boolean {
     commands.move(world, army.map((u) => u.id), { x: home.x + 9, y: home.y - 9 });
     return false;
   }
-  const targets = [...world.entities.values()].filter((e) => e.owner === ENEMY);
+  const targets = [...world.entities.values()].filter((e) => e.owner === ENEMY && world.vision[PLAYER].knows(e));
   const post = hasBase ? mean : world.buildings(PLAYER).find((b) => b.name) ?? mean;
-  const goal = runner.goal() ?? targets.sort((a, b) => Math.hypot(a.x - post.x, a.y - post.y) - Math.hypot(b.x - post.x, b.y - post.y))[0];
-  if (goal) send(free, goal);
+  const nearest = (list: Vec[]): Vec | undefined => [...list].sort((a, b) => Math.hypot(a.x - post.x, a.y - post.y) - Math.hypot(b.x - post.x, b.y - post.y))[0];
+  // With nothing in sight it searches: first where it has never been, then round and round.
+  const places = Object.values(world.places);
+  const unknown = places.filter((p) => !world.vision[PLAYER].explored[world.map.index(p.x, p.y)]);
+  // A lone outpost is held until the last announced attack has come, not left to go exploring.
+  const lastRaid = Math.max(0, ...mission.raids.map((r) => ('at' in r.cue ? r.cue.at : 0)));
+  const hold = !hasBase && post !== mean && world.time < lastRaid + 60 ? post : undefined;
+  const goal = runner.goal() ?? nearest(targets) ?? hold ?? nearest(unknown) ?? places[Math.floor(world.time / 45) % places.length];
+  send(free, goal);
   return true;
 }

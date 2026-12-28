@@ -73,6 +73,9 @@ export interface Mission {
   victory: string;
 }
 
+/** With this few enemies left, the last ones are pointed out so nobody has to search the whole field for them. */
+const STRAGGLERS = 6;
+
 /** Runs a mission: sets the field, sends raids and radio, and judges the objectives. */
 export class MissionRunner {
   stage = 0;
@@ -153,6 +156,10 @@ export class MissionRunner {
     const s = this.mission.stages[this.stage];
     if (s?.type === 'reach') return this.world.places[s.place];
     if (s?.type === 'destroy') return this.named(s.name) ?? null;
+    if (s?.type === 'destroyAll' && !this.raidsPending()) {
+      const left = [...this.world.entities.values()].filter((e) => e.owner === ENEMY);
+      if (left.length <= STRAGGLERS) return left[0] ?? null;
+    }
     return null;
   }
 
@@ -173,11 +180,14 @@ export class MissionRunner {
       const p = world.places[s.place];
       return world.units(PLAYER).some((u) => (!s.name || u.name === s.name) && Math.hypot(u.x - p.x, u.y - p.y) < 7);
     }
-    // Attack groups still to come count as undefeated, but endless raids end with the buildings that send them.
-    const pending = this.mission.raids.some((r, i) => !r.every && this.raids[i].count === 0 && (r.lands || this.source(r)));
-    if (pending) return false;
+    if (this.raidsPending()) return false;
     for (const e of world.entities.values()) if (e.owner === ENEMY) return false;
     return true;
+  }
+
+  /** Attack groups still to come count as undefeated, but endless raids end with the buildings that send them. */
+  private raidsPending(): boolean {
+    return this.mission.raids.some((r, i) => !r.every && this.raids[i].count === 0 && (r.lands || !!this.source(r)));
   }
 
   private fail(why: string): 'defeat' {

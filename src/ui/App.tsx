@@ -51,7 +51,7 @@ function Objectives({ client }: { client: GameClient }) {
   const { runner, mission, status } = client.world;
   if (status !== 'playing') return null;
   const left = runner.timeLeft();
-  const count = (owner: Owner): number => client.world.units(owner).filter((u) => u.def.weapon).length;
+  const count = (owner: Owner): number => client.world.units(owner).filter((u) => u.def.weapon && client.knows(u)).length;
   return (
     <section className="panel objectives" aria-label="Objectives">
       <ol>
@@ -63,7 +63,7 @@ function Objectives({ client }: { client: GameClient }) {
         ))}
         {mission.protect?.map((name) => <li key={name} className="keep">Protect {name.replace(/^The /, 'the ')}</li>)}
       </ol>
-      <p className="tally"><b className="ours">{count(PLAYER)}</b> units against <b className="theirs">{count(ENEMY)}</b></p>
+      <p className="tally"><b className="ours">{count(PLAYER)}</b> units, <b className="theirs">{count(ENEMY)}</b> enemies in sight</p>
     </section>
   );
 }

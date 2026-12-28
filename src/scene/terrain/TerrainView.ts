@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { fbm } from '../../core/noise';
 import { Terrain } from '../../sim/GameMap';
 import type { Biome, GameMap } from '../../sim/GameMap';
+import type { Shroud } from '../Shroud';
 import { DETAIL, TILE, WATER_LEVEL } from './Heightfield';
 import type { Heightfield } from './Heightfield';
 import type { GroundTextures } from './noiseTexture';
@@ -48,7 +49,7 @@ export class TerrainView {
   readonly group = new THREE.Group();
   private time = { value: 0 };
 
-  constructor(private field: Heightfield, private biome: Biome, private textures: GroundTextures) {
+  constructor(private field: Heightfield, private biome: Biome, private textures: GroundTextures, private shroud: Shroud) {
     const material = this.groundMaterial();
     const n = CHUNK * DETAIL;
     const across = (field.n - 1) / n;
@@ -194,7 +195,7 @@ export class TerrainView {
         .replace('#include <normal_fragment_maps>', /* glsl */ `
           vec2 b1 = texture2D(bumpMapping, vGround.xz / 34.0).xy - 0.5, b2 = texture2D(bumpMapping, vGround.xz / 7.0).xy - 0.5;
           vec2 b = (b1 * 0.9 + b2 * 0.6) * (1.0 - 0.7 * smoothstep(0.3, 0.7, vMask.z));
-                    float side2 = smoothstep(0.86, 0.68, wn.y);
+          float side2 = smoothstep(0.86, 0.68, wn.y);
           vec2 face2 = abs(wn.x) > abs(wn.z) ? vGround.zy : vGround.xy;
           vec2 fb = (texture2D(bumpMapping, face2 / 31.0).xy - 0.5) * 1.6 + (texture2D(bumpMapping, face2 / 9.0).xy - 0.5) * 0.8;
           vec3 across = abs(wn.x) > abs(wn.z) ? vec3(0.0, fb.y, fb.x) : vec3(fb.x, fb.y, 0.0);
@@ -203,7 +204,7 @@ export class TerrainView {
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += heat;');
     };
     m.customProgramCacheKey = () => `ground-${this.biome}`;
-    return m;
+    return this.shroud.cover(m);
   }
 
   private liquid(): THREE.Mesh {
@@ -237,7 +238,7 @@ export class TerrainView {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.84, 0.9), crack * 0.6 + 0.35 * texture2D(noiseMap, vAt.xz / 260.0).r);` : '');
     };
     m.customProgramCacheKey = () => `liquid-${this.biome}`;
-    const mesh = new THREE.Mesh(g, m);
+    const mesh = new THREE.Mesh(g, this.shroud.cover(m));
     mesh.position.y = WATER_LEVEL;
     mesh.receiveShadow = !lava;
     return mesh;

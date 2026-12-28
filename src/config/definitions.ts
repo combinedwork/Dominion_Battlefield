@@ -84,8 +84,8 @@ export const UNITS: Record<UnitKind, UnitDef> = {
     weapon: { damage: 8, range: 5.5, cooldown: 0.5, projectileSpeed: 34, style: 'rifle' },
   }),
   scout: unit('scout', {
-    name: 'Lynx Scout', description: 'Fast attack buggy with twin pulse guns.',
-    cost: 300, buildTime: 6, hp: 230, armour: 'light', speed: 5.2, turnRate: 6, radius: 0.4, sight: 11,
+    name: 'Lynx Scout', description: 'Fast buggy that sees further than anything else.',
+    cost: 300, buildTime: 6, hp: 230, armour: 'light', speed: 5.2, turnRate: 6, radius: 0.4, sight: 14,
     weapon: { damage: 11, range: 6, cooldown: 0.4, projectileSpeed: 26, style: 'bolt' },
   }),
   tank: unit('tank', {
@@ -94,7 +94,7 @@ export const UNITS: Record<UnitKind, UnitDef> = {
     weapon: { damage: 58, range: 7.5, cooldown: 1.6, projectileSpeed: 26, style: 'shell' },
   }),
   artillery: unit('artillery', {
-    name: 'Longbow Artillery', description: 'Shells buildings from far away. Fragile up close.',
+    name: 'Longbow Artillery', description: 'Outranges its own sight, so keep others in front to spot for it.',
     cost: 900, buildTime: 13, hp: 260, armour: 'light', speed: 2.4, turnRate: 2.6, radius: 0.52, sight: 10,
     weapon: { damage: 85, range: 14, cooldown: 3.6, projectileSpeed: 11, style: 'arc', splash: 1.6 },
   }),

@@ -6,6 +6,10 @@ import type { Entity, Projectile, Unit } from '../entities';
 import type { World } from '../World';
 
 const TURRET_TURN = 5;
+/** How far beyond their weapon's range units break off to chase. */
+const EAGER = 5;
+
+const chaseRange = (u: Unit, weapon: WeaponDef): number => Math.min(u.def.sight, weapon.range + EAGER);
 
 export function updateCombat(world: World, dt: number): void {
   for (const e of [...world.entities.values()]) {
@@ -22,7 +26,9 @@ export function updateCombat(world: World, dt: number): void {
   updateProjectiles(world, dt);
 }
 
+/** The best target in range that this side can see. */
 export function nearestHostile(world: World, e: Entity, range: number): Entity | null {
+  const vision = world.vision[e.owner];
   let best: Entity | null = null;
   let bestScore = Infinity;
   for (const o of world.entities.values()) {
@@ -31,7 +37,7 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
     if (d > range) continue;
     // Shoot things that shoot back before harmless structures.
     const score = d + (o.def.weapon ? 0 : 4);
-    if (score < bestScore) {
+    if (score < bestScore && vision.sees(o)) {
       bestScore = score;
       best = o;
     }
@@ -42,7 +48,7 @@ export function nearestHostile(world: World, e: Entity, range: number): Entity |
 /** Keeps the current target while it stays in range, otherwise finds a new one. */
 function autoTarget(world: World, e: Entity, range: number): Entity | null {
   const current = world.entities.get(e.targetId);
-  const valid = current && distanceTo(e.x, e.y, current) <= range ? current : null;
+  const valid = current && distanceTo(e.x, e.y, current) <= range && world.vision[e.owner].sees(current) ? current : null;
   // Structures are only a fallback target: keep looking for armed hostiles meanwhile.
   if (valid?.def.weapon) return valid;
   // Looking around costs the most in a big battle, so units take turns at it.
@@ -58,11 +64,17 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
       u.path = [];
       return null;
     }
+    if (!world.vision[u.owner].knows(target)) {
+      // Lost in the fog: go and look where it was.
+      u.order = { type: 'attackMove', x: target.x, y: target.y };
+      world.setPath(u, target);
+      return null;
+    }
     pursue(world, u, target, weapon, dt);
     return target;
   }
   if (order.type === 'attackMove') {
-    const target = autoTarget(world, u, u.def.sight);
+    const target = autoTarget(world, u, chaseRange(u, weapon));
     if (target) {
       pursue(world, u, target, weapon, dt);
       return target;
@@ -87,7 +99,7 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
       if (!u.path.length) world.setPath(u, order);
       return autoTarget(world, u, weapon.range);
     }
-    const target = autoTarget(world, u, u.def.sight);
+    const target = autoTarget(world, u, chaseRange(u, weapon));
     if (target) pursue(world, u, target, weapon, dt);
     else if (away >= 3 && !u.path.length) world.setPath(u, order);
     return target;
@@ -98,7 +110,7 @@ function unitTarget(world: World, u: Unit, weapon: WeaponDef, dt: number): Entit
 
 function pursue(world: World, u: Unit, target: Entity, weapon: WeaponDef, dt: number): void {
   u.chaseTimer -= dt;
-  if (distanceTo(u.x, u.y, target) <= weapon.range * 0.95) {
+  if (distanceTo(u.x, u.y, target) <= weapon.range * 0.95 && world.vision[u.owner].sees(target)) {
     u.path = [];
     u.chaseTimer = 0;
   } else if (u.chaseTimer <= 0) {
@@ -116,7 +128,7 @@ function aimAndFire(world: World, e: Entity, weapon: WeaponDef, target: Entity |
   const want = Math.atan2(target.y - e.y, target.x - e.x);
   e.aim = turnTowards(e.aim, want, TURRET_TURN * dt);
   if (e.cooldown > 0 || Math.abs(angleDelta(e.aim, want)) > 0.12) return;
-  if (distanceTo(e.x, e.y, target) > weapon.range) return;
+  if (distanceTo(e.x, e.y, target) > weapon.range || !world.vision[e.owner].sees(target)) return;
   e.cooldown = weapon.cooldown;
   const x = e.x + Math.cos(want) * 0.55;
   const y = e.y + Math.sin(want) * 0.55;
