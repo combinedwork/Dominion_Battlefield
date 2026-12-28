@@ -5,17 +5,18 @@ import type { SoundName } from './synth';
 
 const RATE = 44100;
 
-export type Buffers = Record<SoundName, AudioBuffer> & { hall: AudioBuffer };
+export type Buffers = Record<SoundName, AudioBuffer>;
+
+const toBuffer = (channels: Float32Array<ArrayBuffer>[], sampleRate: number): AudioBuffer => {
+  const b = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate });
+  channels.forEach((c, i) => b.copyToChannel(c, i));
+  return b;
+};
 
 /** Renders every effect. Takes a moment, so it belongs on the loading screen. */
 export function createBuffers(): Buffers {
-  const buffer = (channels: Float32Array<ArrayBuffer>[]): AudioBuffer => {
-    const b = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate: RATE });
-    channels.forEach((c, i) => b.copyToChannel(c, i));
-    return b;
-  };
-  const sounds = Object.keys(RECIPES).map((name) => [name, buffer([renderSound(name as SoundName, RATE)])]);
-  return { ...Object.fromEntries(sounds), hall: buffer(renderReverb(RATE, 3.4)) } as Buffers;
+  const sounds = Object.keys(RECIPES).map((name) => [name, toBuffer([renderSound(name as SoundName, RATE)], RATE)]);
+  return Object.fromEntries(sounds) as Buffers;
 }
 
 export interface Mixer {
@@ -38,10 +39,12 @@ export function createMixer(ctx: BaseAudioContext, buffers: Buffers): Mixer {
   const master = ctx.createGain();
   limiter.connect(master).connect(ctx.destination);
 
+  // Unlike other sounds, a reverb must have exactly the rate of the device: 48000 on most Macs, 44100 elsewhere.
+  const echo = toBuffer(renderReverb(ctx.sampleRate, 3.4), ctx.sampleRate);
   const channel = (): { fader: GainNode; hall: ConvolverNode } => {
     const fader = ctx.createGain();
     const hall = ctx.createConvolver();
-    hall.buffer = buffers.hall;
+    hall.buffer = echo;
     hall.connect(fader);
     fader.connect(limiter);
     return { fader, hall };

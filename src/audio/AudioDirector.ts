@@ -68,7 +68,7 @@ export class AudioDirector {
     if (ctx?.state !== 'running' || time !== this.clock) this.moved = now;
     this.clock = time;
     this.frozen = now - this.moved;
-    const audible = ctx?.state === 'running' && this.frozen < FROZEN;
+    const audible = !!mixer && ctx?.state === 'running' && this.frozen < FROZEN;
     if (audible !== client.audible) client.set('audible', audible);
     if (!mixer || !ctx || !audible) return;
     const { stage, score } = mixer;
