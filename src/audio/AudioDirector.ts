@@ -26,7 +26,10 @@ export class AudioDirector {
   private mixer: Mixer | null = null;
   private fury = 0;
   private fighting = 0;
-  private selected = '';
+  private selected: ReadonlySet<number> = new Set();
+  /** The sound settings and engine loudness last handed to the mixer. */
+  private applied: unknown = null;
+  private hum = 0;
   /** The audio clock when last looked at, when it last moved, and for how many seconds it has stood still. */
   private clock = 0;
   private moved = 0;
@@ -51,11 +54,13 @@ export class AudioDirector {
     client.events.on('order', ({ kind }) => this.play(kind));
     client.events.on('world', () => this.listen(client.world));
     client.subscribe(() => {
-      const now = [...client.selection].join();
-      if (now && now !== this.selected) this.play('select');
+      const now = new Set(client.selection);
+      // Losing one of those selected is no new choice.
+      const dropped = [...this.selected].some((id) => !now.has(id) && client.world.entities.has(id));
+      if (now.size && (dropped || [...now].some((id) => !this.selected.has(id)))) this.play('select');
       this.selected = now;
     });
-    client.subscribe(() => this.applyVolume());
+    client.subscribe(() => client.sound !== this.applied && this.applyVolume());
     this.listen(client.world);
   }
 
@@ -93,6 +98,9 @@ export class AudioDirector {
         near = Math.max(near, 1 - Math.hypot(at.x - p.x, p.y, at.z - p.z) / 130);
       }
     }
+    // Only when it changes: browsers keep every one of these for as long as the sound runs.
+    if (Math.abs(near - this.hum) < 0.02 && (near > 0 || this.hum === 0)) return;
+    this.hum = near;
     mixer.hum.gain.setTargetAtTime(near * 0.45, ctx.currentTime, 0.3);
   }
 
@@ -101,6 +109,7 @@ export class AudioDirector {
     this.frozen = 0;
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.mixer = createMixer(this.ctx, this.buffers);
+    this.hum = 0;
     this.applyVolume();
   }
 
@@ -113,6 +122,7 @@ export class AudioDirector {
     const { mixer, ctx } = this;
     const { music, effects, muted } = this.client.sound;
     if (!mixer || !ctx) return;
+    this.applied = this.client.sound;
     // Squared, so the sliders feel even to the ear.
     mixer.master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.03);
     mixer.music.gain.setTargetAtTime(music ** 2, ctx.currentTime, 0.03);

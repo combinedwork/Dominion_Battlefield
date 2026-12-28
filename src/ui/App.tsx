@@ -17,6 +17,8 @@ export function App({ client }: { client: GameClient }) {
   if (client.screen === 'title') return <Title client={client} />;
   if (client.screen === 'campaign') return <Campaign client={client} />;
   if (client.hudHidden) return null;
+  // Once it is decided there is nothing left to order, buy or build.
+  const over = client.world.status !== 'playing';
   return (
     <>
       {client.dragBox && <DragBox {...client.dragBox} />}
@@ -28,17 +30,17 @@ export function App({ client }: { client: GameClient }) {
         </header>
         <Objectives client={client} />
         <SideJob client={client} />
-        <Radio messages={client.radio} />
+        {!over && <Radio messages={client.radio} />}
       </aside>
-      {client.world.status !== 'playing' && <Outcome client={client} />}
+      {over && <Outcome client={client} />}
       <Prompt client={client} />
       <aside className="command">
         <MiniMap client={client} />
-        <Resources client={client} />
-        <BuildMenu client={client} />
+        {!over && <Resources client={client} />}
+        {!over && <BuildMenu client={client} />}
       </aside>
       <footer className="foot">
-        <Selection client={client} />
+        {!over && <Selection client={client} />}
         <Controls client={client} />
       </footer>
     </>
@@ -286,7 +288,11 @@ function Controls({ client }: { client: GameClient }) {
       <Sound client={client} />
       <label>
         Quality
-        <select value={client.quality} onChange={(e) => client.set('quality', e.target.value as Quality)}>
+        <select value={client.quality} onChange={(e) => {
+          client.set('quality', e.target.value as Quality);
+          // Left in focus, it would take shortcut keys such as P and H for a choice.
+          e.target.blur();
+        }}>
           <option value="auto">Auto</option>
           <option value="high">High</option>
           <option value="performance">Performance</option>

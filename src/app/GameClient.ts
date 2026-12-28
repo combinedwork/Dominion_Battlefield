@@ -242,6 +242,7 @@ export class GameClient {
 
   private issue(at: Vec, target?: Entity): 'move' | 'attack' | null {
     const { world, selection } = this;
+    if (world.status !== 'playing') return null;
     const building = this.selectedBuilding();
     if (building) {
       if (!building.def.produces) return null;
@@ -252,8 +253,9 @@ export class GameClient {
     if (!units.length) return null;
     if (target && target.owner !== PLAYER) {
       if (!units.some((u) => u.def.weapon)) return null;
-      commands.attack(world, selection, target.id);
-      return 'attack';
+      if (commands.attack(world, selection, target.id)) return 'attack';
+      this.say('Command', `None of the selected units can hit the ${target.def.name}.`, 5);
+      return null;
     }
     if (this.mode.type === 'attackMove') {
       commands.attackMove(world, selection, at);
@@ -313,6 +315,7 @@ export class GameClient {
   }
 
   buyAmmo(): void {
+    if (this.world.status !== 'playing') return;
     if (!commands.buyAmmo(this.world)) this.say('Command', `Ammunition costs $${RULES.ammoPrice}. Harvest crystal, destroy enemies or finish the side job to earn it.`);
     else this.events.emit('order', { kind: 'move' });
     this.changed();
@@ -322,6 +325,12 @@ export class GameClient {
     commands.sell(this.world, id);
     this.selection.delete(id);
     this.changed();
+  }
+
+  /** Where the space bar goes: the latest trouble, or the base once that is old news. */
+  trouble(): Vec | null {
+    const { alarm, world } = this;
+    return alarm && world.time - alarm.time < 45 ? alarm : world.nearestOf(world.places.home, PLAYER);
   }
 
   stop(): void {
@@ -362,6 +371,8 @@ export class GameClient {
     world.events.on('gameOver', ({ victory }) => {
       if (this.screen !== 'play') return;
       this.mode = { type: 'normal' };
+      // Whoever hid the HUD to watch still needs to see how it ended.
+      this.hudHidden = false;
       if (victory && CAMPAIGN.includes(mission)) {
         const best = this.done.get(mission.id);
         if (!best || harder(world.difficulty, best)) this.done.set(mission.id, world.difficulty);

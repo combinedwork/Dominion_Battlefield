@@ -132,7 +132,7 @@ export class MissionRunner {
       if (this.relieved.has(i) || !this.due(r.cue)) return;
       this.relieved.add(i);
       const units = this.deploy(PLAYER, world.places[r.at], r.units);
-      world.events.emit('arrived', { units });
+      if (units.length) world.events.emit('arrived', { units });
     });
     mission.raids.forEach((r, i) => this.raid(r, this.raids[i]));
 

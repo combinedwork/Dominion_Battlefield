@@ -12,6 +12,8 @@ const PAN_KEYS: Record<string, [number, number]> = {
 export class InputController {
   private held = new Set<string>();
   private drag: { mode: 'select' | 'rotate' | 'pan'; x0: number; y0: number; x: number; y: number; moved: boolean; orders: boolean } | null = null;
+  /** How far apart the fingers of a pinch were when last heard of, relative to its start. */
+  private spread = 1;
   private pointer: { x: number; y: number } | null = null;
 
   constructor(private client: GameClient, private view: GroundRenderer) {
@@ -28,7 +30,14 @@ export class InputController {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', this.key);
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.held.delete(e.code);
+      // macOS never reports a key let go while Command is down, so the view would drift on forever.
+      if (e.key === 'Meta') this.held.clear();
+    });
+    // A pinch over the HUD would otherwise zoom the whole page.
+    window.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) window.addEventListener(type, this.pinch as EventListener, { passive: false });
     window.addEventListener('blur', () => {
       this.held.clear();
       this.endDrag();
@@ -151,9 +160,21 @@ export class InputController {
     this.view.rig.zoom(Math.exp(delta), at && this.view.toWorld(at));
   };
 
+  /** Safari reports trackpad pinches as gestures of its own, not as wheel turns. */
+  private pinch = (e: UIEvent & { scale: number; clientX: number; clientY: number }): void => {
+    e.preventDefault();
+    const before = e.type === 'gesturestart' ? e.scale : this.spread;
+    this.spread = e.scale;
+    if (this.client.screen !== 'play' || e.target !== this.view.canvas || !(e.scale > 0) || !(before > 0)) return;
+    const box = this.view.canvas.getBoundingClientRect();
+    const at = this.view.picker.ground(e.clientX - box.left, e.clientY - box.top);
+    this.view.rig.zoom(before / e.scale, at && this.view.toWorld(at));
+  };
+
   private key = (e: KeyboardEvent): void => {
     if (e.code === 'KeyM' && !e.metaKey && !e.ctrlKey && !e.repeat) return this.client.setSound({ muted: !this.client.sound.muted });
     if (this.client.screen !== 'play') return;
+    if (e.key === 'Meta') this.held.clear();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code in PAN_KEYS || e.code === 'KeyQ' || e.code === 'KeyE') {
       if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -174,7 +195,7 @@ export class InputController {
       case 'Space': {
         // Space would otherwise press whichever button was clicked last.
         e.preventDefault();
-        const to = client.alarm ?? client.world.nearestOf(client.world.places.home, PLAYER);
+        const to = client.trouble();
         if (to) client.events.emit('focus', { x: to.x, y: to.y });
         return;
       }

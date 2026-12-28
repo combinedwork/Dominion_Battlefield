@@ -118,8 +118,11 @@ export function MiniMap({ client }: { client: GameClient }) {
       aria-label="Map of the battlefield. Click to move the view, right-click to send the selection."
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
-        if (e.button === 2) client.order(at(e));
-        else if (client.mode.type === 'attackMove') client.order(at(e));
+        if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+          // As on the field, it first gets out of placing or aiming.
+          if (client.mode.type !== 'normal') client.set('mode', { type: 'normal' });
+          else client.order(at(e));
+        } else if (client.mode.type === 'attackMove') client.order(at(e));
         else {
           e.currentTarget.setPointerCapture(e.pointerId);
           client.events.emit('focus', at(e));

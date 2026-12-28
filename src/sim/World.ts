@@ -19,6 +19,9 @@ import { Supply } from './systems/supply';
 import { updateMovement } from './systems/movement';
 import { Vision } from './Vision';
 
+/** Free tiles that must hang together for units to be sent there: anything less is a gap between buildings with no way out. */
+const POCKET = 40;
+
 /** Steps between looks around. The sides take turns. */
 const LOOK_EVERY = 6;
 
@@ -201,10 +204,30 @@ export class World {
     u.path = [];
   }
 
+  /** The closest free tile that is not walled in. */
+  private nearestOpen(at: Vec): Vec | null {
+    const { map } = this;
+    const walled = new Set<number>();
+    const roomy = (tx: number, ty: number): boolean => {
+      const first = map.index(tx, ty);
+      if (walled.has(first)) return false;
+      const seen = new Set([first]);
+      for (const i of seen) {
+        if (seen.size >= POCKET) return true;
+        const x = i % map.size;
+        const y = Math.floor(i / map.size);
+        for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) if (map.passable(x + dx, y + dy)) seen.add(map.index(x + dx, y + dy));
+      }
+      for (const i of seen) walled.add(i);
+      return false;
+    };
+    return map.nearestPassable(at.x, at.y, undefined, roomy) ?? map.nearestPassable(at.x, at.y);
+  }
+
   /** Centres of free tiles spreading out from a point, all reachable from each other and `apart` tiles from one to the next. */
   openGround(at: Vec, count: number, ignoring: ReadonlySet<Unit> = new Set(), apart = 1): Vec[] {
     const { map } = this;
-    const start = map.nearestPassable(at.x, at.y);
+    const start = this.nearestOpen(at);
     if (!start) return [];
     const taken = new Set(this.units().filter((u) => !ignoring.has(u) && !u.path.length).map((u) => map.index(Math.floor(u.x), Math.floor(u.y))));
     const seen = new Set([map.index(start.x, start.y)]);

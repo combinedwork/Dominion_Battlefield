@@ -186,7 +186,10 @@ export class Props {
 
   dispose(): void {
     this.material.dispose();
-    for (const o of this.group.children) (o as THREE.InstancedMesh).dispose();
+    for (const o of this.group.children as THREE.InstancedMesh[]) {
+      o.geometry.dispose();
+      o.dispose();
+    }
   }
 
   private add(g: THREE.BufferGeometry, list: THREE.Matrix4[], shadow: boolean, centre: THREE.Vector3, detail = false): void {

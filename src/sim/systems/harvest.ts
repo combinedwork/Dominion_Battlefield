@@ -21,14 +21,20 @@ function tick(world: World, u: Unit, order: HarvestOrder, dt: number): void {
       order.wait -= dt;
       if (order.wait > 0) return;
       if (u.cargo >= capacity) return void (order.phase = 'toDrop');
-      const tile = map.crystals[order.tile] > 0 ? order.tile : findCrystal(world, u);
+      const tile = map.crystals[order.tile] > 0 ? order.tile : findCrystal(world, u, order.shun);
       if (tile < 0) {
+        // Everything has been tried; a way may have opened since.
+        order.shun = undefined;
         if (u.cargo > 0) order.phase = 'toDrop';
         else order.wait = 2;
         return;
       }
       order.tile = tile;
-      world.setPath(u, { x: (tile % map.size) + 0.5, y: Math.floor(tile / map.size) + 0.5 });
+      const spot = { x: (tile % map.size) + 0.5, y: Math.floor(tile / map.size) + 0.5 };
+      world.setPath(u, spot);
+      const end = u.path[u.path.length - 1];
+      // The way stops short of it, so do not even set off.
+      if (!end || Math.hypot(end.x - spot.x, end.y - spot.y) > 0.6) return giveUp(world, u, order);
       order.phase = 'toField';
       return;
     }
@@ -36,12 +42,12 @@ function tick(world: World, u: Unit, order: HarvestOrder, dt: number): void {
       const cx = (order.tile % map.size) + 0.5;
       const cy = Math.floor(order.tile / map.size) + 0.5;
       if (map.crystals[order.tile] <= 0) order.phase = 'seek';
-      else if (Math.hypot(u.x - cx, u.y - cy) < 0.6) order.phase = 'gather';
+      else if (Math.hypot(u.x - cx, u.y - cy) < 0.6) {
+        order.phase = 'gather';
+        order.shun = undefined;
+      }
       else if (!u.path.length) {
-        // Could not reach this deposit, so pick another after a short pause.
-        order.tile = -1;
-        order.phase = 'seek';
-        order.wait = 0.5;
+        giveUp(world, u, order);
       }
       return;
     }
@@ -93,10 +99,23 @@ function tick(world: World, u: Unit, order: HarvestOrder, dt: number): void {
   }
 }
 
-/** Nearest deposit tile that no other harvester has claimed. */
-function findCrystal(world: World, u: Unit): number {
+/** Crosses a deposit that cannot be reached off the list, with those right beside it, and looks again after a short pause. */
+function giveUp(world: World, u: Unit, order: HarvestOrder): void {
   const { map } = world;
-  const claimed = new Set<number>();
+  const x = order.tile % map.size;
+  const y = Math.floor(order.tile / map.size);
+  order.shun ??= [];
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (map.inBounds(x + dx, y + dy)) order.shun.push(map.index(x + dx, y + dy));
+  u.path = [];
+  order.tile = -1;
+  order.phase = 'seek';
+  order.wait = 0.5;
+}
+
+/** Nearest deposit tile that no other harvester has claimed and that is not shunned. */
+function findCrystal(world: World, u: Unit, shun: number[] = []): number {
+  const { map } = world;
+  const claimed = new Set<number>(shun);
   for (const o of world.units(u.owner)) if (o !== u && o.order.type === 'harvest') claimed.add(o.order.tile);
   let best = -1;
   let bestD = Infinity;

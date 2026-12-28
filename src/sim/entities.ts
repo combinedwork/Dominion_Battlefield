@@ -8,7 +8,7 @@ export type Order =
   | { type: 'attack'; targetId: number }
   /** Holds a post, chasing intruders a short way. */
   | { type: 'guard'; x: number; y: number; back?: boolean }
-  | { type: 'harvest'; phase: 'seek' | 'toField' | 'gather' | 'toDrop' | 'unload'; tile: number; wait: number };
+  | { type: 'harvest'; phase: 'seek' | 'toField' | 'gather' | 'toDrop' | 'unload'; tile: number; wait: number; /** Deposits that turned out to be out of reach. */ shun?: number[] };
 
 interface EntityBase {
   id: number;

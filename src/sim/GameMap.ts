@@ -52,8 +52,8 @@ export class GameMap {
     this.version++;
   }
 
-  /** Nearest passable tile to (x, y) by ring search; ties go to the tile closest to `from`. */
-  nearestPassable(x: number, y: number, from?: Vec): Vec | null {
+  /** Nearest passable tile to (x, y) by ring search; ties go to the tile closest to `from`. `fits` can rule tiles out. */
+  nearestPassable(x: number, y: number, from?: Vec, fits?: (tx: number, ty: number) => boolean): Vec | null {
     const cx = Math.floor(x);
     const cy = Math.floor(y);
     for (let r = 0; r < this.size; r++) {
@@ -64,7 +64,7 @@ export class GameMap {
           if (Math.max(Math.abs(tx - cx), Math.abs(ty - cy)) !== r || !this.passable(tx, ty)) continue;
           const o = from ?? { x, y };
           const d = Math.hypot(tx + 0.5 - o.x, ty + 0.5 - o.y);
-          if (d < bestD) {
+          if (d < bestD && (!fits || fits(tx, ty))) {
             bestD = d;
             best = { x: tx, y: ty };
           }

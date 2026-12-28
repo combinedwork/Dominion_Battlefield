@@ -52,6 +52,8 @@ function sendGroup(world: World, all: Unit[], target: Vec, type: 'move' | 'attac
 /** How far a structure slides, in tiles, to find a spot that fits. */
 const SNAP = 4;
 
+const OVER = 'The battle is over';
+
 const inBuildRange = (world: World, kind: BuildingKind, tx: number, ty: number): boolean => {
   const { w, h } = BUILDINGS[kind];
   return world.buildings(PLAYER).some((b) => distanceTo(tx + w / 2, ty + h / 2, b) <= RULES.buildRadius);
@@ -66,15 +68,19 @@ export const commands = {
     sendGroup(world, ownUnits(world, ids), target, 'attackMove');
   },
 
-  attack(world: World, ids: Iterable<number>, targetId: number): void {
+  /** Returns how many units have a weapon that can hit the target, and so obey. */
+  attack(world: World, ids: Iterable<number>, targetId: number): number {
     const target = world.entities.get(targetId);
-    if (!target || target.owner === PLAYER || !world.vision[PLAYER].knows(target)) return;
+    if (!target || target.owner === PLAYER || !world.vision[PLAYER].knows(target)) return 0;
+    let able = 0;
     for (const u of ownUnits(world, ids)) {
       if (!u.def.weapon || !weaponFor(u, target)) continue;
       u.order = { type: 'attack', targetId };
       u.chaseTimer = 0;
       u.repaths = 0;
+      able++;
     }
+    return able;
   },
 
   harvest(world: World, ids: Iterable<number>, target: Vec): void {
@@ -101,6 +107,7 @@ export const commands = {
 
   /** Why a structure cannot be ordered right now, or null if it can. */
   buildBlocker(world: World, kind: BuildingKind): string | null {
+    if (world.status !== 'playing') return OVER;
     const def = BUILDINGS[kind];
     const menu = menuFor(world.mission.biome);
     const needs = def.requires && (menu.buildings.includes(def.requires) ? def.requires : menu.yard);
@@ -159,6 +166,7 @@ export const commands = {
   },
 
   unitBlocker(world: World, kind: UnitKind): string | null {
+    if (world.status !== 'playing') return OVER;
     const factory = commands.factoryFor(world, kind);
     if (!factory) {
       const maker = menuFor(world.mission.biome).buildings.find((b) => BUILDINGS[b].produces?.includes(kind));
@@ -184,6 +192,7 @@ export const commands = {
 
   /** Cancels the most recently queued unit of a kind for a full refund. */
   cancelUnit(world: World, kind: UnitKind): boolean {
+    if (world.status !== 'playing') return false;
     for (const b of world.buildings(PLAYER)) {
       const i = b.queue.map((q) => q.kind).lastIndexOf(kind);
       if (i < 0) continue;
@@ -210,7 +219,7 @@ export const commands = {
   /** Sells a structure. Unfinished structures and queued units are refunded in full. */
   sell(world: World, id: number): void {
     const b = ownBuilding(world, id);
-    if (!b || b.kind === 'hq') return;
+    if (!b || b.kind === 'hq' || world.status !== 'playing') return;
     world.money += Math.round(b.def.cost * (b.progress < 1 ? 1 : RULES.sellRefund));
     for (const job of b.queue) world.money += UNITS[job.kind].cost;
     world.remove(b);

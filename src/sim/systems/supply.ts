@@ -71,7 +71,7 @@ export class Supply {
     return had;
   }
 
-  /** Credits and ammunition gained at a place on the field. `banked` money has been added already. */
+  /** Credits and ammunition gained at a place on the field. Harvested money has been added already, as it was unloaded. */
   earn(at: Vec, money: number, ammo: number, why: 'harvest' | 'bounty' | 'crate' | 'job'): void {
     if (why !== 'harvest') this.world.money += money;
     this.ammo += ammo;
@@ -101,6 +101,7 @@ export class Supply {
     if (job?.type === 'scout' && units.some((u) => Math.hypot(u.x - job.place!.x, u.y - job.place!.y) < 6)) this.advance(1);
     // The last building may fall to something that was not a job at the time.
     if (job?.type === 'raze' && !world.buildings(ENEMY).length) this.job = null;
+    if (job?.type === 'harvest' && !this.canHarvest()) this.job = null;
     if (!this.job && world.time >= this.nextJob) this.offer();
   }
 
@@ -144,6 +145,12 @@ export class Supply {
     }
   }
 
+  /** Whether there is anything to dig up, and somebody to do it. */
+  private canHarvest(): boolean {
+    const { world } = this;
+    return world.buildings(PLAYER).some((b) => BUILDINGS[b.kind].dropoff) && world.units(PLAYER).some((u) => u.def.capacity) && world.map.crystals.some((c) => c > 0);
+  }
+
   private make(type: Job['type']): Job | null {
     const { world, jobsDone } = this;
     const level = Math.floor(jobsDone / JOBS.length);
@@ -154,8 +161,7 @@ export class Supply {
     }
     if (type === 'harvest') {
       const need = 1600 + level * 1200;
-      const can = world.buildings(PLAYER).some((b) => BUILDINGS[b.kind].dropoff) && world.units(PLAYER).some((u) => u.def.capacity);
-      return can ? { type, text: `Harvest $${need.toLocaleString('en')} of crystal`, need, ...pay } : null;
+      return this.canHarvest() ? { type, text: `Harvest $${need.toLocaleString('en')} of crystal`, need, ...pay } : null;
     }
     if (type === 'raze') return world.buildings(ENEMY).length ? { type, text: 'Destroy an enemy building', need: 1, ...pay } : null;
     if (type === 'salvage') return this.crates.length >= 3 ? { type, text: 'Pick up 3 supply crates', need: 3, ...pay } : null;

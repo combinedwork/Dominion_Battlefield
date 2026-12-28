@@ -114,6 +114,12 @@ export class GroundRenderer {
     this.ratio = this.maxRatio();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    // After sleep a browser may hand back an empty graphics card. Models and maps are sent again by themselves, but the skies were painted on it.
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      if (!this.sky) return;
+      this.skies.clear();
+      this.hangSky(client.world.mission.biome);
+    });
   }
 
   /** Builds models and the first battlefield, yielding between steps so the loading screen can update. */
@@ -167,12 +173,7 @@ export class GroundRenderer {
       this.props = new Props(this.field, biome, seed, this.shroud);
       this.scene.add(this.terrain.group, this.props.group);
 
-      if (this.sky) this.scene.remove(this.sky.group);
-      let sky = this.skies.get(biome);
-      if (!sky) this.skies.set(biome, (sky = new Sky(this.renderer, biome, this.textures)));
-      this.sky = sky;
-      this.scene.add(sky.group);
-      this.scene.environment = sky.environment;
+      this.hangSky(biome);
       this.scene.environmentIntensity = 0.7;
       this.scene.fog = new THREE.FogExp2(new THREE.Color(...look.fog.colour), look.fog.density);
       this.renderer.toneMappingExposure = look.exposure;
@@ -202,6 +203,15 @@ export class GroundRenderer {
       at.y += 5;
       this.floats.add(money ? `+$${money}` : `+${ammo} rounds`, money ? 'money' : 'ammo', at);
     });
+  }
+
+  private hangSky(biome: Biome): void {
+    if (this.sky) this.scene.remove(this.sky.group);
+    let sky = this.skies.get(biome);
+    if (!sky) this.skies.set(biome, (sky = new Sky(this.renderer, biome, this.textures)));
+    this.sky = sky;
+    this.scene.add(sky.group);
+    this.scene.environment = sky.environment;
   }
 
   frame(dt: number): void {
