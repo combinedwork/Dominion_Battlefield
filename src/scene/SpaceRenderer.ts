@@ -87,6 +87,9 @@ export class SpaceRenderer {
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.62, 1.0);
+    // Stacked sparks can reach any brightness; capped here, one hot pixel cannot flood the screen with glow.
+    const bright = this.bloom.materialHighPassFilter;
+    bright.fragmentShader = bright.fragmentShader.replace('texture2D( tDiffuse, vUv )', 'min( texture2D( tDiffuse, vUv ), vec4( 24.0 ) )');
     this.composer.addPass(new RenderPass(this.scene, this.rig.camera));
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -151,6 +154,7 @@ export class SpaceRenderer {
     this.time += simDt;
     this.fleet.update(simDt, client.alpha, rig.camera.position);
     this.combat.update(simDt, client.alpha, rig.camera.position);
+    rig.shift = client.screen === 'play' || this.size.width < 820 ? 0 : client.screen === 'title' ? 0.16 : 0.27;
     rig.shake = this.calmMotion ? 0 : this.combat.shake;
     rig.update(dt, this.size.width / this.size.height);
     for (const p of this.planets) p.update(this.time);

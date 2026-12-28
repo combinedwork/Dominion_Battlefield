@@ -25,6 +25,9 @@ export class CameraRig {
   private pitch = 0;
   private logDistance = 0;
   private goal = { yaw: 0, pitch: 0, logDistance: 0 };
+  /** Share of the screen width by which the view target sits right of centre, to clear menu text. */
+  shift = 0;
+  private shifted = 0;
   /** 0..1 camera shake from nearby explosions. */
   shake = 0;
   /** Easing rate; lowered for cinematic moves and restored by the next input. */
@@ -122,6 +125,9 @@ export class CameraRig {
     this.camera.aspect = aspect;
     // Near plane scales with zoom to keep depth precision over a 1:5000 zoom range.
     this.camera.near = clamp(this.distance * 0.02, 0.4, 60);
+    this.shifted += (this.shift - this.shifted) * (1 - Math.exp(-3 * dt));
+    if (this.shift === 0 && this.shifted < 0.001) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(aspect, 1, -this.shifted * aspect, 0, aspect, 1);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }

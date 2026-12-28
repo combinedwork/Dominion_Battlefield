@@ -133,6 +133,7 @@ export class InputController {
   };
 
   private key = (e: KeyboardEvent): void => {
+    if (this.client.screen !== 'play') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code in PAN_KEYS || e.code === 'KeyQ' || e.code === 'KeyE') {
       if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -146,7 +147,7 @@ export class InputController {
       case 'Digit2': return client.events.emit('view', { preset: 'fleet' });
       case 'Digit3': return client.events.emit('view', { preset: 'flagship' });
       case 'Digit4': return client.events.emit('view', { preset: 'battle' });
-      case 'KeyB': return client.sim.battle === 'calm' ? client.sim.startBattle() : undefined;
+      case 'KeyB': return client.sim.battle === 'calm' ? client.begin() : undefined;
       case 'KeyG': return client.select(client.sim.fleet('union').map((s) => s.id));
       case 'KeyX': return commands.hold(client.sim, client.selection);
       case 'KeyF': {

@@ -1,27 +1,14 @@
 import type { ShipEntity } from './entities';
 import type { FleetSim } from './FleetSim';
-import { approachRun } from './navigation';
-import { FIGHTERS_PER_WING, HOSTILE_WINGS, JUMP, THEATRES, UNION_WINGS } from './system';
-import type { ShipClass, Vec3 } from './system';
+import { line } from './formation';
+import type { Group, Mission } from './mission';
+import { approachRun, patrolPoint } from './navigation';
+import { HOSTILE_WINGS, JUMP, THEATRES, UNION_WINGS, nearestTheatre } from './system';
+import type { Owner } from './system';
 import { toWorld } from './vector';
 
-type Berth = [ShipClass, string, Vec3];
-/** A group's anchor relative to its world's patrol formation, and its ships relative to that anchor. */
-interface Group {
-  /** Index into THEATRES. */
-  station: number;
-  at: Vec3;
-  ships: Berth[];
-}
-
-/** Standard battlegroup layout: heavy ships in the middle, escorts ahead and on the flanks. */
-const LINE: Vec3[] = [
-  { x: 0, y: 0, z: 0 }, { x: 130, y: 14, z: 40 }, { x: -130, y: -14, z: 40 }, { x: 60, y: 20, z: 130 },
-  { x: -60, y: -20, z: 130 }, { x: 195, y: 4, z: -30 }, { x: -195, y: 8, z: -40 }, { x: 0, y: 40, z: 175 },
-];
-const line = (...ships: [ShipClass, string][]): Berth[] => ships.map(([shipClass, name], i) => [shipClass, name, LINE[i]]);
-
-const UNION: Group[] = [
+/** The Union order of battle, on patrol at three worlds. */
+export const UNION: Group[] = [
   {
     station: 0,
     at: { x: 0, y: 0, z: 0 },
@@ -85,8 +72,8 @@ const UNION: Group[] = [
   },
 ];
 
-/** Hostile anchors are offsets from the defenders: `x` away from the planet, `z` along the line of battle. */
-const HOSTILES: Group[] = [
+/** The Ascendancy's full strength. */
+export const HOSTILES: Group[] = [
   {
     station: 0,
     at: { x: 1700, y: 40, z: 150 },
@@ -149,39 +136,55 @@ const HOSTILES: Group[] = [
   },
 ];
 
-/** Seven fleets on patrol at three worlds. */
-export function deployUnion(sim: FleetSim): void {
-  const ships = UNION.flatMap((g, group) => g.ships.map(([shipClass, name, p]) =>
-    sim.addShip(shipClass, 'union', name, { x: g.at.x + p.x, y: g.at.y + p.y, z: g.at.z + p.z }, group, g.station)));
+/** Everything at once: all fleets, all worlds, no story. */
+export const SKIRMISH: Mission = {
+  id: 'skirmish',
+  title: 'System war',
+  world: 0,
+  briefing: [],
+  fleets: UNION,
+  wings: UNION_WINGS,
+  arrivals: [{ cue: { at: 0 }, owner: 'ascendancy', wings: HOSTILE_WINGS, groups: HOSTILES }],
+  stages: [{ type: 'destroyAll', text: 'Destroy the Ascendancy fleet' }],
+  victory: 'Caldera Reach holds.',
+};
+
+/** Puts the player's starting fleets on patrol. */
+export function deployFleets(sim: FleetSim): void {
+  const { fleets, wings } = sim.mission;
+  const ships = fleets.flatMap((g, i) => g.ships.map(([shipClass, name, p]) =>
+    sim.addShip(shipClass, 'union', name, { x: g.at.x + p.x, y: g.at.y + p.y, z: g.at.z + p.z }, g.fleet ?? i, g.station)));
   sim.flagship = ships[0];
-  addWings(sim, ships, UNION_WINGS, 0, (i) => `Strike Wing ${i}`);
+  addWings(sim, 'union', ships, wings);
 }
 
-/** Warps battlegroups in at every contested world, on the side facing away from the planet. */
-export function deployHostiles(sim: FleetSim): void {
+/** Warps groups in around the player's line at each world, or around its patrol orbit if nobody is there. */
+export function deployArrivals(sim: FleetSim, owner: Owner, groups: Group[], wings: number): void {
   const ships: ShipEntity[] = [];
-  HOSTILES.forEach((g, group) => {
-    const { body } = THEATRES[g.station];
-    // The first fleet stationed there marks the middle of the defenders' line.
-    const lead = sim.ships.find((s) => s.owner === 'union' && s.station === g.station)!;
-    const base = { x: lead.position.x, y: body.position.y + 90, z: lead.position.z };
+  groups.forEach((g, i) => {
+    const { body, orbit } = THEATRES[g.station];
+    const lead = sim.fleet('union').find((s) => nearestTheatre(s.position).body === body);
+    const base = lead ? lead.position : patrolPoint(sim, g.station);
     const span = Math.hypot(base.x - body.position.x, base.z - body.position.z);
     const away = { x: (base.x - body.position.x) / span, z: (base.z - body.position.z) / span };
     const along = { x: -away.z, z: away.x };
+    // Offsets are from the patrol orbit, so arrivals keep clear of the planet wherever the lead ship is.
+    const out = Math.max(span, orbit) + g.at.x;
     const anchor = {
-      x: base.x + away.x * g.at.x + along.x * g.at.z,
-      y: base.y + g.at.y,
-      z: base.z + away.z * g.at.x + along.z * g.at.z,
+      x: body.position.x + away.x * out + along.x * g.at.z,
+      y: body.position.y + 90 + g.at.y,
+      z: body.position.z + away.z * out + along.z * g.at.z,
     };
-    // Arrive facing the middle of the union line, but biased towards the fleet opposite.
+    // Arrive facing the middle of the union line, but biased towards the ships opposite.
     const aim = { x: base.x + along.x * g.at.z * 0.6, z: base.z + along.z * g.at.z * 0.6 };
     const heading = Math.atan2(aim.x - anchor.x, aim.z - anchor.z);
-    g.ships.forEach(([shipClass, name, slot], i) => {
-      const s = sim.addShip(shipClass, 'ascendancy', name, slot, group, g.station);
+    g.ships.forEach(([shipClass, name, slot], n) => {
+      const s = sim.addShip(shipClass, owner, name, slot, g.fleet ?? i, g.station);
       const offset = toWorld(slot, heading);
       const to = { x: anchor.x + offset.x, y: anchor.y + offset.y, z: anchor.z + offset.z };
       s.heading = s.previousHeading = heading;
-      const from = sim.time + i * 0.2 + group * 0.4;
+      s.waits = !!g.waits;
+      const from = sim.time + n * 0.2 + i * 0.4;
       const run = approachRun(to, heading);
       s.order = { type: 'warp', to, from, until: from + JUMP.arrival, run, then: { type: 'hold' } };
       // Waits far astern of its arrival point until its turn.
@@ -190,17 +193,20 @@ export function deployHostiles(sim: FleetSim): void {
       ships.push(s);
     });
   });
-  addWings(sim, ships, HOSTILE_WINGS, UNION_WINGS, (i) => `Hostile Wing ${i}`);
+  addWings(sim, owner, ships, wings);
 }
 
 /** Shares wings out among the capital ships; carriers take three shares. */
-function addWings(sim: FleetSim, ships: ShipEntity[], count: number, firstWing: number, name: (n: string) => string): void {
+function addWings(sim: FleetSim, owner: Owner, ships: ShipEntity[], count: number): void {
   const capitals = ships.filter((s) => s.radius > 40);
-  const hosts = [...capitals, ...capitals.filter((s) => s.shipClass === 'carrier').flatMap((s) => [s, s])];
+  const hosts = [...(capitals.length ? capitals : ships), ...capitals.filter((s) => s.shipClass === 'carrier').flatMap((s) => [s, s])];
+  const guarded = owner === 'union' && ships.some((s) => s.station === 0);
   for (let i = 0; i < count; i++) {
-    const owner = ships[0].owner;
+    const first = sim.reserveWing(owner);
+    if (first < 0) return;
     // The shipyard keeps a small guard of its own.
-    const host = owner === 'union' && i % 40 === 5 ? sim.station : hosts[i % hosts.length];
-    sim.addWing(owner, name(String(i + 1).padStart(2, '0')), (firstWing + i) * FIGHTERS_PER_WING, host);
+    const host = guarded && i % 40 === 5 ? sim.station : hosts[i % hosts.length];
+    const label = owner === 'union' ? 'Strike Wing' : 'Hostile Wing';
+    sim.addWing(owner, `${label} ${String(i + 1).padStart(2, '0')}`, first, host);
   }
 }

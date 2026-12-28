@@ -1,8 +1,21 @@
 import { Emitter } from '../core/Emitter';
 import { FleetSim } from '../fleet/FleetSim';
 import type { FleetEntity } from '../fleet/FleetSim';
+import type { Mission } from '../fleet/mission';
+import { SKIRMISH } from '../fleet/scenario';
+import { CAMPAIGN } from '../story/campaign';
+import { loadProgress, saveProgress } from './progress';
 
 export type ViewPreset = 'system' | 'battle' | 'fleet' | 'flagship';
+/** What is over the battlefield: the title menu, the mission list with its briefing, or nothing. */
+export type Screen = 'title' | 'campaign' | 'play';
+export interface RadioMessage {
+  id: number;
+  speaker: string;
+  text: string;
+  /** Simulation time at which it fades. */
+  until: number;
+}
 export type Quality = 'auto' | 'high' | 'performance';
 
 export interface ScreenPoint {
@@ -29,6 +42,10 @@ export class GameClient {
   readonly sim = new FleetSim();
   readonly events = new Emitter<ClientEvents>();
   readonly selection = new Set<number>();
+  screen: Screen = 'title';
+  /** Completed missions. */
+  readonly done = loadProgress();
+  radio: RadioMessage[] = [];
   hovered = 0;
   paused = false;
   hudHidden = false;
@@ -42,12 +59,65 @@ export class GameClient {
   private listeners = new Set<() => void>();
 
   constructor() {
-    this.sim.events.on('battle', () => this.changed());
+    this.sim.events.on('battle', ({ state }) => {
+      if (state === 'victory' && this.sim.mission !== SKIRMISH) {
+        this.done.add(this.sim.mission.id);
+        saveProgress(this.done);
+      }
+      this.changed();
+    });
+    let id = 0;
+    this.sim.events.on('radio', ({ speaker, text }) => {
+      this.radio = [...this.radio.slice(-2), { id: id++, speaker, text, until: this.sim.time + 7 + text.length * 0.06 }];
+      this.changed();
+    });
+    this.sim.events.on('stage', () => this.changed());
     this.sim.events.on('destroyed', ({ ship }) => {
       this.selection.delete(ship.id);
       this.changed();
     });
-    this.sim.events.on('reset', () => this.selection.clear());
+    this.sim.events.on('reset', () => {
+      this.selection.clear();
+      this.radio = [];
+    });
+  }
+
+  /** A mission opens once the one before it is done. */
+  unlocked(index: number): boolean {
+    return index === 0 || this.done.has(CAMPAIGN[index - 1].id);
+  }
+
+  /** Sets a mission up behind its briefing. */
+  brief(mission: Mission): void {
+    this.paused = false;
+    this.screen = 'campaign';
+    this.sim.reset(mission);
+  }
+
+  /** Leaves the menus and starts fighting. */
+  begin(): void {
+    this.screen = 'play';
+    this.sim.startBattle();
+  }
+
+  /** Runs the same mission again from the top. */
+  retry(): void {
+    this.paused = false;
+    this.sim.reset();
+    this.begin();
+  }
+
+  skirmish(): void {
+    this.paused = false;
+    this.screen = 'play';
+    this.sim.reset(SKIRMISH);
+  }
+
+  /** Back to the title, with the fleets on patrol behind it. */
+  leave(): void {
+    this.paused = false;
+    this.screen = 'title';
+    this.sim.reset(SKIRMISH);
   }
 
   /** Store contract for React's useSyncExternalStore. */
@@ -69,6 +139,7 @@ export class GameClient {
     this.sinceRefresh += seconds;
     if (this.sinceRefresh > (this.sim.battle === 'engaged' ? 0.25 : 1)) {
       this.sinceRefresh = 0;
+      this.radio = this.radio.filter((r) => r.until > this.sim.time);
       this.changed();
     }
   }

@@ -230,7 +230,8 @@ export class CombatView {
   private flash(p: THREE.Vector3, power: number): void {
     // Only interrupt a brighter light when every slot is brighter.
     const slot = this.flashes.reduce((a, b) => (b.power < a.power ? b : a), this.flashes[this.nextFlash++ % FLASHES]);
-    slot.light.position.copy(p);
+    // Lit from the viewer's side and clear of the hull; a light touching plating would burn out to white.
+    slot.light.position.copy(this.lastEye).sub(p).setLength(70).add(p);
     slot.power = power;
   }
 

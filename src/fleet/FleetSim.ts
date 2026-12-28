@@ -6,7 +6,9 @@ import type {
   BattleState, FleetEntity, FleetEvents, PlanetEntity, Projectile, ShipEntity, StationEntity, WingEntity,
 } from './entities';
 import { updateNavigation } from './navigation';
-import { deployHostiles, deployUnion } from './scenario';
+import { updateMission } from './mission';
+import type { Mission } from './mission';
+import { SKIRMISH, deployFleets } from './scenario';
 import { BODIES, FIGHTER, FIGHTERS_PER_WING, HOSTILE_WINGS, SHIPS, STATION, UNION_WINGS } from './system';
 import type { Owner, ShipClass, Vec3 } from './system';
 import { updateWings } from './wings';
@@ -37,6 +39,18 @@ export class FleetSim {
   readonly craftAlive = new Uint8Array(this.craftCapacity);
   battle: BattleState = 'calm';
   time = 0;
+  mission: Mission = SKIRMISH;
+  /** Mission progress: current stage, when it and the battle began, and which one-off cues have fired. */
+  stage = 0;
+  stageBegan = 0;
+  began = 0;
+  arrived = new Set<number>();
+  spoken = new Set<number>();
+  /** Names of ships destroyed so far. */
+  lost = new Set<string>();
+  /** Why the mission failed. */
+  failure = '';
+  private wingsUsed: Record<Owner, number> = { union: 0, ascendancy: 0 };
   private committed: Record<Owner, number> = { union: 0, ascendancy: 0 };
   private nextId = 1;
   private draws = 0;
@@ -57,19 +71,27 @@ export class FleetSim {
     updateNavigation(this, FleetSim.STEP);
     updateWings(this, FleetSim.STEP);
     updateCombat(this, FleetSim.STEP);
-    if (this.battle === 'engaged') this.checkOutcome();
+    if (this.battle === 'engaged') {
+      const result = updateMission(this);
+      if (result) this.setBattle(result);
+    }
   }
 
-  /** Brings the hostile fleet out of warp and takes the union fleet off its patrol. */
+  /** Takes the player's fleets off patrol and starts the mission clock. */
   startBattle(): void {
     if (this.battle !== 'calm') return;
     for (const s of this.ships) if (s.order.type === 'cruise') s.order = { type: 'hold' };
-    deployHostiles(this);
+    this.began = this.stageBegan = this.time;
     this.setBattle('engaged');
   }
 
-  /** Restores the fleet to full strength on its patrol orbit. */
-  reset(): void {
+  /** Sets up a mission, or the current one again, with fresh fleets on patrol. */
+  reset(mission = this.mission): void {
+    this.mission = mission;
+    this.stage = 0;
+    this.failure = '';
+    for (const s of [this.arrived, this.spoken, this.lost]) s.clear();
+    this.wingsUsed = { union: 0, ascendancy: 0 };
     for (const e of [...this.ships, ...this.wings]) this.entities.delete(e.id);
     this.ships = [];
     this.wings = [];
@@ -126,11 +148,19 @@ export class FleetSim {
       heading: 0, previousHeading: 0, speed: 0, hull: def.hull, shield: def.shield, order: { type: 'cruise' }, targetId: 0,
       // Staggered so a fleet does not fire in unison.
       weapons: def.weapons.map((w) => ({ cooldown: this.random() * w.cooldown, mount: 0 })),
-      lastHit: -Infinity, dyingUntil: 0,
+      waits: false, lastHit: -Infinity, dyingUntil: 0,
     });
     this.ships.push(ship);
     this.committed[owner] += def.hull + def.shield;
     return ship;
+  }
+
+  /** First craft index for a new wing, or -1 when that side's buffers are full. */
+  reserveWing(owner: Owner): number {
+    const n = this.wingsUsed[owner];
+    if (n >= (owner === 'union' ? UNION_WINGS : HOSTILE_WINGS)) return -1;
+    this.wingsUsed[owner]++;
+    return ((owner === 'union' ? 0 : UNION_WINGS) + n) * FIGHTERS_PER_WING;
   }
 
   addWing(owner: Owner, name: string, first: number, host: ShipEntity | StationEntity): WingEntity {
@@ -152,6 +182,7 @@ export class FleetSim {
   }
 
   removeShip(ship: ShipEntity): void {
+    this.lost.add(ship.name);
     this.entities.delete(ship.id);
     this.ships = this.ships.filter((s) => s !== ship);
   }
@@ -168,7 +199,7 @@ export class FleetSim {
   }
 
   private muster(): void {
-    deployUnion(this);
+    deployFleets(this);
     // Settle positions so the first rendered frame already has a valid previous state.
     updateNavigation(this, 0);
     for (const w of this.wings) Object.assign(w.centre, this.entities.get(w.host)!.position);
@@ -184,13 +215,6 @@ export class FleetSim {
     for (const w of this.wings) Object.assign(w.previous, w.position);
     for (const p of this.projectiles) Object.assign(p.previous, p.position);
     this.craftPrevious.set(this.craft);
-  }
-
-  private checkOutcome(): void {
-    // Ships still burning count until they break up, so the result never precedes the explosion.
-    const present = (owner: Owner): boolean => this.ships.some((s) => s.owner === owner);
-    if (!present('ascendancy')) this.setBattle('victory');
-    else if (!present('union')) this.setBattle('defeat');
   }
 
   private setBattle(state: BattleState): void {

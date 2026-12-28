@@ -35,6 +35,13 @@ function cruise(sim: FleetSim, s: ShipEntity): void {
   s.speed = CRUISE_SPEED;
 }
 
+/** Middle of the patrol formation at a world. */
+export function patrolPoint(sim: FleetSim, station: number): Vec3 {
+  const { body, orbit } = THEATRES[station];
+  const angle = START_ANGLE + (sim.time * CRUISE_SPEED) / orbit;
+  return { x: body.position.x + Math.cos(angle) * orbit, y: body.position.y + 90, z: body.position.z + Math.sin(angle) * orbit };
+}
+
 function warp(sim: FleetSim, s: ShipEntity, order: Extract<ShipOrder, { type: 'warp' }>): void {
   const t = clamp((sim.time - order.from) / (order.until - order.from), 0, 1);
   const behind = order.run * Math.pow(1 - t, 4);

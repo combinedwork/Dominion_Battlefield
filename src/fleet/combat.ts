@@ -9,6 +9,8 @@ import { distance, toLocal, toWorld } from './vector';
 import { damageWing, livingCraft, scatterWings } from './wings';
 
 const PROJECTILE_SPEED = { plasma: 260, flak: 420, pulse: 340 };
+/** Distance at which a waiting ship notices an enemy. */
+const WATCH_RANGE = 3200;
 const SHIELD_DELAY = 9;
 const SHIELD_REGEN = 0.02;
 const foe = (owner: Owner): Owner => (owner === 'union' ? 'ascendancy' : 'union');
@@ -50,6 +52,10 @@ function chooseTarget(sim: FleetSim, s: ShipEntity): void {
     return;
   }
   if (s.owner === 'ascendancy' && s.order.type !== 'jump') {
+    if (s.waits) {
+      if (sim.time - s.lastHit > 5 && !sim.nearestShip(s.position, 'union', WATCH_RANGE)) return;
+      s.waits = false;
+    }
     // Heavy ships hunt capital ships; escorts take whatever is closest.
     const heavy = !SHIPS[s.shipClass].circles;
     const target = (heavy ? sim.nearestShip(s.position, 'union', Infinity, 40) : null) ?? sim.nearestShip(s.position, 'union');

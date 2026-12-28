@@ -40,6 +40,8 @@ export interface ShipEntity extends EntityBase {
   /** Ship its guns are trained on, 0 for none. */
   targetId: number;
   weapons: { cooldown: number; mount: number }[];
+  /** Holds its ground until an enemy comes near. */
+  waits: boolean;
   lastHit: number;
   /** Set once the hull fails: the ship burns until this time, then breaks up. */
   dyingUntil: number;
@@ -94,6 +96,9 @@ export interface FleetEvents {
   craftLost: { index: number; owner: Owner };
   warp: { ship: ShipEntity };
   jump: { ship: ShipEntity; from: Vec3 };
+  radio: { speaker: string; text: string };
+  /** A mission stage was completed; `index` is the one that follows. */
+  stage: { index: number };
   battle: { state: BattleState };
   reset: object;
 }

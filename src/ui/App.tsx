@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import type { GameClient, Quality, ViewPreset } from '../app/GameClient';
+import type { GameClient, Quality, RadioMessage, ViewPreset } from '../app/GameClient';
 import { isActive } from '../fleet/entities';
+import { SKIRMISH } from '../fleet/scenario';
+import { timeLeft } from '../fleet/mission';
+import { CAMPAIGN } from '../story/campaign';
+import { Campaign, Title } from './Menus';
 import { FLEET_NAMES } from '../fleet/FleetSim';
 import type { FleetEntity, ShipEntity } from '../fleet/FleetSim';
-import { FIGHTERS_PER_WING, SHIPS, STATION, SYSTEM_NAME, THEATRES, nearestTheatre } from '../fleet/system';
+import { FIGHTERS_PER_WING, SHIPS, STATION, THEATRES, nearestTheatre } from '../fleet/system';
 import type { Owner, ShipClass } from '../fleet/system';
 
 export function App({ client }: { client: GameClient }) {
   useSyncExternalStore(client.subscribe, client.getVersion);
+  if (client.screen === 'title') return <Title client={client} />;
+  if (client.screen === 'campaign') return <Campaign client={client} />;
   if (client.hudHidden) return null;
   return (
     <>
@@ -16,9 +22,13 @@ export function App({ client }: { client: GameClient }) {
       {client.dragBox && <DragBox {...client.dragBox} />}
       <header className="title">
         <h1>Project Dominion</h1>
-        <p>{SYSTEM_NAME}{client.paused && <em> Paused</em>}</p>
+        <p>{client.sim.mission.title}{client.paused && <em> Paused</em>}</p>
       </header>
       <Battle client={client} />
+      <aside className="brief">
+        <Objectives client={client} />
+        <Radio messages={client.radio} />
+      </aside>
       <Roster client={client} />
       <Selection client={client} />
       <Views client={client} />
@@ -94,10 +104,12 @@ function Labels({ client }: { client: GameClient }) {
 /** Battle controls: the call to arms, the balance of forces, and the outcome. */
 function Battle({ client }: { client: GameClient }) {
   const { sim } = client;
+  const { mission } = sim;
+  const index = CAMPAIGN.indexOf(mission);
   if (sim.battle === 'calm') {
     return (
       <section className="battle">
-        <button className="call" onClick={() => sim.startBattle()}>Start battle <kbd>B</kbd></button>
+        <button className="call" onClick={() => client.begin()}>Start battle <kbd>B</kbd></button>
       </section>
     );
   }
@@ -111,12 +123,46 @@ function Battle({ client }: { client: GameClient }) {
   }
   const won = sim.battle === 'victory';
   const left = sim.fleet(won ? 'union' : 'ascendancy').length;
+  const next = CAMPAIGN[index + 1];
   return (
     <section className={`panel battle outcome ${sim.battle}`} role="status">
       <h2>{won ? 'Victory' : 'Defeat'}</h2>
-      <p>{won ? `${SYSTEM_NAME} holds. ${left} of your ships came through.` : `The Ascendancy holds ${SYSTEM_NAME} with ${left} ships left.`}</p>
-      <button className="action" onClick={() => sim.reset()}>Restore the fleets</button>
+      <p>{won ? mission.victory : sim.failure}</p>
+      <p className="tally">{left} {won ? 'of your' : 'enemy'} {left === 1 ? 'ship' : 'ships'} still flying</p>
+      <div className="choices">
+        {won && index >= 0 && next && <button className="call" onClick={() => client.brief(next)}>Next: {next.title}</button>}
+        {won && index >= 0 && !next && <button className="call" onClick={() => client.leave()}>End of the Cinder War</button>}
+        {(!won || index < 0) && <button className="call" onClick={() => client.retry()}>{won ? 'Fight again' : 'Try again'}</button>}
+        <button className="action" onClick={() => (index >= 0 ? client.brief(mission) : client.leave())}>{index >= 0 ? 'Missions' : 'Main menu'}</button>
+      </div>
     </section>
+  );
+}
+
+function Objectives({ client }: { client: GameClient }) {
+  const { sim } = client;
+  if (sim.battle !== 'engaged' || CAMPAIGN.indexOf(sim.mission) < 0) return null;
+  const left = timeLeft(sim);
+  return (
+    <section className="panel objectives" aria-label="Objectives">
+      <ol>
+        {sim.mission.stages.slice(0, sim.stage + 1).map((s, i) => (
+          <li key={s.text} className={i < sim.stage ? 'done' : ''}>
+            <span>{s.text}</span>
+            {i === sim.stage && left !== null && <time>{Math.floor(left / 60)}:{String(Math.floor(left % 60)).padStart(2, '0')}</time>}
+          </li>
+        ))}
+        {sim.mission.protect?.map((name) => <li key={name} className="keep">Keep {name.replace('UNS ', '')} alive</li>)}
+      </ol>
+    </section>
+  );
+}
+
+function Radio({ messages }: { messages: RadioMessage[] }) {
+  return (
+    <div className="radio" role="log">
+      {messages.map((m) => <p key={m.id} className="panel"><b>{m.speaker}</b>{m.text}</p>)}
+    </div>
   );
 }
 
@@ -133,8 +179,10 @@ function Force({ client, owner, name }: { client: GameClient; owner: Owner; name
 
 /** Every fleet with its whereabouts and condition; the last one picked is opened out ship by ship. */
 function Roster({ client }: { client: GameClient }) {
-  const [open, setOpen] = useState(0);
+  const [open, setOpen] = useState(-1);
   const ships = client.sim.ships.filter((s) => s.owner === 'union' && !s.dyingUntil);
+  // Until one is picked, the first fleet is open.
+  const shown = ships.some((s) => s.group === open) ? open : ships[0]?.group;
   const pick = (list: ShipEntity[]) => (e: { shiftKey: boolean }): void => client.select(list.map((s) => s.id), e.shiftKey);
   return (
     <nav className="panel roster" aria-label="Fleets">
@@ -146,7 +194,7 @@ function Roster({ client }: { client: GameClient }) {
           <section key={name}>
             <button
               className="fleet"
-              aria-expanded={open === group}
+              aria-expanded={shown === group}
               aria-pressed={fleet.every((s) => client.selection.has(s.id))}
               title="Double-click to focus"
               onClick={(e) => {
@@ -159,7 +207,7 @@ function Roster({ client }: { client: GameClient }) {
               <span>{fleet.length} {fleet.length > 1 ? 'ships' : 'ship'}, {whereabouts(fleet[0])}</span>
               <Condition ships={fleet} />
             </button>
-            {open === group && fleet.filter((s) => s.radius > 40).map((s) => (
+            {shown === group && fleet.filter((s) => s.radius > 40).map((s) => (
               <button
                 key={s.id}
                 className="ship"
@@ -175,7 +223,7 @@ function Roster({ client }: { client: GameClient }) {
                 <Condition ships={[s]} />
               </button>
             ))}
-            {open === group && escorts.length > 0 && (
+            {shown === group && escorts.length > 0 && (
               <button className="ship" aria-pressed={escorts.every((s) => client.selection.has(s.id))} onClick={pick(escorts)}>
                 <Silhouette kind="frigate" />
                 <span>{escorts.length} {escorts.length > 1 ? 'frigates' : 'frigate'}</span>
@@ -304,6 +352,7 @@ function Views({ client }: { client: GameClient }) {
         ))}
         <button onClick={() => client.set('paused', !client.paused)}>{client.paused ? 'Resume' : 'Pause'} <kbd>P</kbd></button>
         <button onClick={() => client.set('hudHidden', true)}>Hide HUD <kbd>H</kbd></button>
+        <button onClick={() => (client.sim.mission === SKIRMISH ? client.leave() : client.brief(client.sim.mission))}>Leave</button>
         <label>
           Quality
           <select value={client.quality} onChange={(e) => client.set('quality', e.target.value as Quality)}>

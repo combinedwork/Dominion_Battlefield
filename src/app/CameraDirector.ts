@@ -56,7 +56,9 @@ export class CameraDirector {
     const at = (world: number): Vec3[] => sim.ships.map(destination).filter((p) => nearestTheatre(p) === THEATRES[world]);
     const worlds = THEATRES.map((_, i) => i).filter((i) => at(i).length);
     if (!worlds.length) return;
-    this.world = next ? (worlds.find((i) => i > this.world) ?? worlds[0]) : worlds[0];
+    // A battle opens on the flagship's world.
+    const home = THEATRES.indexOf(nearestTheatre(sim.flagship.position));
+    this.world = next ? (worlds.find((i) => i > this.world) ?? worlds[0]) : home;
     const { world } = this;
     const { body } = THEATRES[world];
     const centre = (out: THREE.Vector3): THREE.Vector3 => {
@@ -69,7 +71,7 @@ export class CameraDirector {
     const smooth = centre(new THREE.Vector3());
     const now = smooth.clone();
     this.rig.follow((out) => out.copy(smooth.lerp(centre(now), 0.02)));
-    const spread = Math.max(900, ...at(world).map((p) => distance(p, smooth)));
+    const spread = Math.max(700, ...at(world).map((p) => distance(p, smooth)));
     // Camera sits on the planet's side of the line, a little off axis.
     const yaw = Math.atan2(body.position.x - smooth.x, body.position.z - smooth.z) + 0.35;
     this.rig.glide({ yaw, pitch: 0.55, distance: Math.min(7000, spread * 2.1) }, 1.6);
